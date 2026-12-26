@@ -1,3 +1,4 @@
+
 from rest_framework import serializers
 
 from habits.models import Habit
@@ -18,12 +19,18 @@ class HabitSerializer(serializers.ModelSerializer):
 
         if reward and related_habit:
             raise serializers.ValidationError(
-                "Нельзя одновременно указывать вознаграждение " "и связанную привычку."
+                "Нельзя одновременно указывать вознаграждение "
+                "и связанную привычку."
             )
 
-        if duration > 120:
+        if not isinstance(duration, int) or isinstance(duration, bool):
             raise serializers.ValidationError(
-                "Время выполнения не может превышать 120 секунд."
+                {"duration": "Продолжительность должна быть целым числом секунд."}
+            )
+
+        if not 1 <= duration <= 86400:
+            raise serializers.ValidationError(
+                {"duration": "Продолжительность должна быть от 1 до 86400 секунд."}
             )
 
         if not 1 <= periodicity <= 7:

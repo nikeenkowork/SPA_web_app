@@ -33,10 +33,13 @@ class Habit(models.Model):
 
     reward = models.TextField(blank=True)
 
+    # Продолжительность хранится в секундах.
+    # Максимум — 24 часа.
     duration = models.PositiveIntegerField(
         default=120,
         validators=[
-            MaxValueValidator(120),
+            MinValueValidator(1),
+            MaxValueValidator(86400),
         ],
     )
 
@@ -45,19 +48,28 @@ class Habit(models.Model):
     def clean(self):
         if self.reward and self.related_habit:
             raise ValidationError(
-                "Нельзя одновременно указывать вознаграждение " "и связанную привычку."
+                "Нельзя одновременно указывать вознаграждение "
+                "и связанную привычку."
             )
 
-        if self.duration > 120:
-            raise ValidationError("Время выполнения не может превышать 120 секунд.")
+        if not 1 <= self.duration <= 86400:
+            raise ValidationError(
+                "Продолжительность должна быть от 1 секунды до 24 часов."
+            )
 
         if not 1 <= self.periodicity <= 7:
-            raise ValidationError("Периодичность должна быть от 1 до 7 дней.")
+            raise ValidationError(
+                "Периодичность должна быть от 1 до 7 дней."
+            )
 
         if self.related_habit and not self.related_habit.is_pleasant:
-            raise ValidationError("Связанная привычка должна быть приятной.")
+            raise ValidationError(
+                "Связанная привычка должна быть приятной."
+            )
 
-        if self.is_pleasant and (self.reward or self.related_habit):
+        if self.is_pleasant and (
+            self.reward or self.related_habit
+        ):
             raise ValidationError(
                 "У приятной привычки не может быть "
                 "вознаграждения или связанной привычки."

@@ -68,7 +68,7 @@ ROOT_URLCONF = "config.urls"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [],
+        "DIRS": [BASE_DIR / "frontend"],
         "APP_DIRS": True,
         "OPTIONS": {
             "context_processors": [
@@ -200,6 +200,9 @@ CELERY_BEAT_SCHEDULE = {
 # Security settings
 if not DEBUG:
     SECURE_SSL_REDIRECT = True
+
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    CSRF_TRUSTED_ORIGINS = ["https://ritm-hobit.duckdns.org"]
 
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True

@@ -1,8 +1,10 @@
+
 from django.contrib.auth import get_user_model
 from rest_framework.test import APITestCase
 
 from habits.models import Habit
 from habits.serializers import HabitSerializer
+
 
 User = get_user_model()
 
@@ -60,15 +62,43 @@ class HabitSerializerTests(APITestCase):
         )
 
         self.assertFalse(serializer.is_valid())
-        self.assertIn("Нельзя одновременно указывать", str(serializer.errors))
+        self.assertIn(
+            "Нельзя одновременно указывать",
+            str(serializer.errors),
+        )
 
-    def test_duration_cannot_exceed_120_seconds(self):
-        serializer = HabitSerializer(data=self.get_data(duration=121))
+    def test_duration_90_minutes_is_accepted(self):
+        serializer = HabitSerializer(
+            data=self.get_data(duration=5400)
+        )
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+
+    def test_duration_24_hours_is_accepted(self):
+        serializer = HabitSerializer(
+            data=self.get_data(duration=86400)
+        )
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+
+    def test_duration_cannot_exceed_24_hours(self):
+        serializer = HabitSerializer(
+            data=self.get_data(duration=86401)
+        )
+
+        self.assertFalse(serializer.is_valid())
+
+    def test_duration_must_be_positive(self):
+        serializer = HabitSerializer(
+            data=self.get_data(duration=0)
+        )
 
         self.assertFalse(serializer.is_valid())
 
     def test_periodicity_must_be_from_1_to_7(self):
-        serializer = HabitSerializer(data=self.get_data(periodicity=8))
+        serializer = HabitSerializer(
+            data=self.get_data(periodicity=8)
+        )
 
         self.assertFalse(serializer.is_valid())
 
@@ -105,7 +135,7 @@ class HabitSerializerTests(APITestCase):
         serializer = HabitSerializer(
             data=self.get_data(
                 reward="кофе",
-                duration=120,
+                duration=86400,
                 periodicity=7,
             )
         )

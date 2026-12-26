@@ -1,0 +1,860 @@
+
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ритм — трекер привычек</title>
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  color-scheme:light dark;
+  --bg:#eef4f1;--card:#fff;--ink:#123c3a;
+  --mute:#587270;--line:#cfdfda;--acc:#0d7a6f;--bad:#b3362c
+}
+@media(prefers-color-scheme:dark){
+  :root{
+    --bg:#0e1f1e;--card:#162e2c;--ink:#e4f1ed;
+    --mute:#98b3ae;--line:#31524e;--acc:#45bfae;--bad:#ff8a7e
+  }
+}
+*{box-sizing:border-box}
+body{
+  margin:0;background:var(--bg);color:var(--ink);
+  font:16px/1.5 'Golos Text',system-ui,sans-serif
+}
+main{max-width:920px;margin:auto;padding:24px 16px}
+h1{font-size:2.6rem;margin:0}
+button,input,select,textarea{
+  font:inherit;color:inherit;background:var(--card);
+  border:1px solid var(--line);border-radius:10px;
+  padding:9px 12px;max-width:100%
+}
+button{cursor:pointer}
+.primary,[aria-current=true],.done .check{
+  background:var(--acc);border-color:var(--acc);color:white
+}
+nav,.row{display:flex;flex-wrap:wrap;gap:8px}
+nav{margin:16px 0}
+#periods{margin:14px 0}
+#periods button{flex:1;min-width:65px}
+#stats{
+  background:var(--card);border:1px solid var(--line);
+  padding:16px;border-radius:16px;margin:16px 0
+}
+progress{width:100%;height:12px;accent-color:var(--acc);display:block;margin:10px 0}
+#percent{color:var(--mute);margin:4px 0}
+#list{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr));
+  gap:12px
+}
+#list h2{grid-column:1/-1;margin:8px 0 0;font-size:1.1rem}
+article{
+  background:var(--card);border:1px solid var(--line);
+  border-radius:16px;padding:16px;overflow-wrap:anywhere
+}
+article.done{border-color:var(--acc)}
+article .icon{font-size:2rem}
+article p{color:var(--mute);margin:4px 0 12px;white-space:pre-line}
+label,fieldset{display:block;margin:10px 0;color:var(--mute)}
+label>input,label>select,label>textarea{
+  display:block;width:100%;color:var(--ink)
+}
+input[type=checkbox]{margin-right:6px}
+fieldset{border:0;padding:0}
+fieldset label{display:inline-block;margin-right:10px}
+dialog{
+  background:var(--bg);color:var(--ink);
+  border:1px solid var(--line);border-radius:16px;
+  width:min(460px,94vw);max-height:90vh;overflow:auto
+}
+.error{color:var(--bad);white-space:pre-line}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Ритм</h1>
+<p id="msg" class="error" role="alert"></p>
+
+<form id="auth">
+  <label>Email
+    <input name="login" type="email" required autocomplete="username">
+  </label>
+  <label>Пароль
+    <input name="password" type="password" required autocomplete="current-password">
+  </label>
+  <button class="primary">Войти</button>
+  <button value="register">Зарегистрироваться</button>
+</form>
+
+<section id="app" hidden>
+  <div id="hello"></div>
+
+  <nav>
+    <button id="add" class="primary">+ Новая привычка</button>
+    <button id="out">Выйти</button>
+  </nav>
+
+  <div id="stats">
+    <strong>Статистика выполнения</strong>
+
+    <nav id="periods">
+      <button type="button" data-period="today" aria-current="true">Сегодня</button>
+      <button type="button" data-period="week">Неделя</button>
+      <button type="button" data-period="month">Месяц</button>
+      <button type="button" data-period="year">Год</button>
+    </nav>
+
+    <strong id="count"></strong>
+    <progress id="bar" max="1" value="0"></progress>
+    <p id="percent"></p>
+  </div>
+
+  <div id="list"></div>
+</section>
+
+<dialog id="dlg">
+  <form id="habit">
+    <label>Название
+      <input name="title" list="presets" required>
+    </label>
+    <datalist id="presets"></datalist>
+
+    <label>Категория
+      <select name="category">
+        <option>Спорт</option>
+        <option>Обучение</option>
+        <option>Здоровье</option>
+        <option>Другое</option>
+      </select>
+    </label>
+
+    <div class="row">
+      <label>Продолжительность
+        <input name="amount" type="number" min="0.1" step="any" value="30" required>
+      </label>
+      <label>Единица
+        <select name="unit">
+          <option value="60">минуты</option>
+          <option value="3600">часы</option>
+        </select>
+      </label>
+    </div>
+
+    <label>Время суток
+      <select name="part">
+        <option value="08:00">Утро</option>
+        <option value="13:00">День</option>
+        <option value="19:00">Вечер</option>
+      </select>
+    </label>
+
+    <label>Точное время
+      <input name="time" type="time" value="08:00" required>
+    </label>
+
+    <label>Место
+      <input name="place" required>
+    </label>
+
+    <label>Периодичность
+      <select name="freq">
+        <option value="daily">Каждый день</option>
+        <option value="some">Несколько раз в неделю</option>
+        <option value="days">По дням недели</option>
+      </select>
+    </label>
+
+    <label id="every">
+      Раз в сколько дней
+      <input name="periodicity" type="number" min="2" max="7" value="2">
+    </label>
+
+    <fieldset id="days">
+      <legend>Дни</legend>
+    </fieldset>
+
+    <label>Описание (необязательно)
+      <textarea name="note" rows="2"></textarea>
+    </label>
+
+    <label>
+      <input name="is_pleasant" type="checkbox">
+      Приятная привычка
+    </label>
+
+    <div id="bonus">
+      <label>Вознаграждение
+        <input name="reward">
+      </label>
+      <label>Или связанная приятная привычка
+        <select name="related_habit"></select>
+      </label>
+    </div>
+
+    <label>
+      <input name="is_public" type="checkbox">
+      Показывать всем
+    </label>
+
+    <p id="err" class="error" role="alert"></p>
+
+    <button class="primary">Сохранить</button>
+    <button type="button" id="cancel">Отмена</button>
+  </form>
+</dialog>
+</main>
+
+<script>
+const API = {
+  base: '/api',
+  register:'/register/',
+  token:'/token/',
+  refresh:'/token/refresh/',
+  habits:'/habits/'
+};
+
+const $ = s => document.querySelector(s);
+const store = localStorage;
+
+const WEEK = ['Вс','Пн','Вт','Ср','Чт','Пт','Сб'];
+
+const PRESETS = [
+  ['Плавание','🏊','Спорт',90],
+  ['Фитнес','🏋️','Спорт',30],
+  ['Бег','🏃','Спорт',45],
+  ['Футбол','⚽','Спорт',90],
+  ['Ходьба','🚶','Здоровье',30],
+  ['Изучение Python','🐍','Обучение',60],
+  ['Чтение','📚','Обучение',30],
+  ['Иностранный язык','🗣️','Обучение',30],
+  ['Медитация','🧘','Здоровье',10]
+];
+
+const form = $('#habit');
+const F = form.elements;
+
+let editId = null;
+let all = [];
+let period = 'today';
+
+async function api(path,method='GET',body,retry=true){
+  const access = store.getItem('access');
+
+  const res = await fetch(API.base+path,{
+    method,
+    body:body && JSON.stringify(body),
+    headers:{
+      'Content-Type':'application/json',
+      ...(access && {Authorization:'Bearer '+access})
+    }
+  });
+
+  if(res.status===401 && retry && store.getItem('refresh')){
+    store.removeItem('access');
+
+    try{
+      const t = await api(
+        API.refresh,
+        'POST',
+        {refresh:store.getItem('refresh')},
+        false
+      );
+
+      store.setItem('access',t.access);
+
+      if(t.refresh){
+        store.setItem('refresh',t.refresh);
+      }
+    }catch(e){
+      logout();
+      throw e;
+    }
+
+    return api(path,method,body,false);
+  }
+
+  const data = res.status===204
+    ? null
+    : await res.json().catch(()=>null);
+
+  if(!res.ok){
+    throw new Error(
+      data
+        ? Object.entries(data)
+            .map(([k,v])=>`${k}: ${[v].flat().join(' ')}`)
+            .join('\n')
+        : 'Ошибка сервера '+res.status
+    );
+  }
+
+  return data;
+}
+
+const run = fn => async e => {
+  e?.preventDefault?.();
+  $('#msg').textContent='';
+
+  try{
+    await fn(e);
+  }catch(x){
+    $('#msg').textContent=x.message;
+  }
+};
+
+function el(tag,text='',cls=''){
+  const n=document.createElement(tag);
+  n.textContent=text;
+  n.className=cls;
+  return n;
+}
+
+function button(text,fn,cls){
+  const b=el('button',text,cls);
+  b.onclick=run(fn);
+  return b;
+}
+
+function parse(h){
+  const [title,...rest]=String(h.action).split('\n');
+
+  const take = p => {
+    const i=rest.findIndex(l=>l.startsWith(p));
+    return i<0 ? '' : rest.splice(i,1)[0].slice(p.length);
+  };
+
+  const category=take('Категория: ') || 'Другое';
+  const days=take('Дни: ').split(', ').filter(Boolean);
+
+  return {
+    title,
+    category,
+    days,
+    note:rest.join('\n')
+  };
+}
+
+const duration = s =>
+  s<60
+    ? `${s} сек`
+    : [
+        s>=3600 && `${Math.floor(s/3600)} ч`,
+        s%3600>=60 && `${Math.floor(s%3600/60)} мин`,
+        s%60 && `${s%60} сек`
+      ].filter(Boolean).join(' ');
+
+const part = t =>
+  t<'12' ? 'Утро' : t<'17' ? 'День' : 'Вечер';
+
+const userId = () => {
+  try{
+    return JSON.parse(
+      atob(
+        store.getItem('access')
+          .split('.')[1]
+          .replace(/-/g,'+')
+          .replace(/_/g,'/')
+      )
+    ).user_id;
+  }catch{
+    return '';
+  }
+};
+
+// История выполнения по пользователю и конкретной дате
+const dateKey = date => {
+  const y=date.getFullYear();
+  const m=String(date.getMonth()+1).padStart(2,'0');
+  const d=String(date.getDate()).padStart(2,'0');
+  return `${y}-${m}-${d}`;
+};
+
+const doneFor = date => {
+  try{
+    return JSON.parse(
+      store.getItem(`done:${userId()}:${dateKey(date)}`)
+    ) || [];
+  }catch{
+    return [];
+  }
+};
+
+const done = () => doneFor(new Date());
+
+const saveDone = (date,ids) => {
+  store.setItem(
+    `done:${userId()}:${dateKey(date)}`,
+    JSON.stringify(ids)
+  );
+};
+
+async function fetchAll(){
+  const out=[];
+  let d;
+
+  do{
+    d=await api(`${API.habits}?limit=100&offset=${out.length}`);
+    out.push(...(d.results || []));
+  }while(d.next);
+
+  return out;
+}
+
+// Проверяем, запланирована ли привычка на конкретный день
+function scheduledOn(h,date){
+  const p=parse(h);
+  const weekday=WEEK[date.getDay()];
+
+  if(p.days.length){
+    return p.days.includes(weekday);
+  }
+
+  if(h.periodicity<=1){
+    return true;
+  }
+
+  // Для периодических привычек используем текущий период
+  const daysFromStart=Math.floor(
+    (date-new Date(date.getFullYear(),date.getMonth(),1))/86400000
+  );
+
+  return daysFromStart%h.periodicity===0;
+}
+
+// Границы выбранного периода
+function getPeriodRange(){
+  const now=new Date();
+  const end=new Date(now);
+  end.setHours(0,0,0,0);
+
+  const start=new Date(end);
+
+  if(period==='week'){
+    start.setDate(start.getDate()-6);
+  }
+
+  if(period==='month'){
+    start.setDate(1);
+  }
+
+  if(period==='year'){
+    start.setMonth(0,1);
+  }
+
+  return {start,end};
+}
+
+// Расчёт статистики
+function calculateStats(habits){
+  const {start,end}=getPeriodRange();
+
+  let planned=0;
+  let completed=0;
+
+  const date=new Date(start);
+
+  while(date<=end){
+    const ids=doneFor(date);
+
+    habits.forEach(h=>{
+      if(scheduledOn(h,date)){
+        planned++;
+
+        if(ids.includes(h.id)){
+          completed++;
+        }
+      }
+    });
+
+    date.setDate(date.getDate()+1);
+  }
+
+  const percent=planned
+    ? Math.round(completed/planned*100)
+    : 0;
+
+  const names={
+    today:'Сегодня',
+    week:'Последние 7 дней',
+    month:'Текущий месяц',
+    year:'Текущий год'
+  };
+
+  $('#count').textContent=
+    `${names[period]}: выполнено ${completed} из ${planned}`;
+
+  $('#bar').value=planned ? completed/planned : 0;
+
+  $('#percent').textContent=
+    `Результат: ${percent}%`;
+}
+
+function card(h,today){
+  const p=parse(h);
+  const checked=done().includes(h.id);
+
+  const box=el(
+    'article',
+    '',
+    checked?'done':''
+  );
+
+  const freq=p.days.length
+    ? p.days.join(', ')
+    : h.periodicity===1
+      ? 'каждый день'
+      : `раз в ${h.periodicity} дн.`;
+
+  const extra=h.reward
+    ? `\nНаграда: ${h.reward}`
+    : h.related_habit
+      ? '\nЗатем приятная привычка'
+      : '';
+
+  box.append(
+    el(
+      'div',
+      PRESETS.find(x=>x[0]===p.title)?.[1] ||
+      {Спорт:'🏅',Обучение:'🎓',Здоровье:'💚'}[p.category] ||
+      '✨',
+      'icon'
+    ),
+    el('strong',p.title),
+    el(
+      'p',
+      `${p.category} · ${duration(h.duration)}
+${part(h.time)}, ${h.time.slice(0,5)} · ${h.place}
+${freq}${extra}${p.note ? '\n'+p.note : ''}`
+    )
+  );
+
+  const row=el('div','','row');
+
+  if(today){
+    row.append(
+      button(
+        checked?'✓ Выполнено':'Выполнено',
+        ()=>{
+          const d=done();
+
+          saveDone(
+            new Date(),
+            checked
+              ? d.filter(i=>i!==h.id)
+              : [...d,h.id]
+          );
+
+          render(all);
+        },
+        'check'
+      )
+    );
+  }
+
+  row.append(
+    button('Изменить',()=>open(h)),
+    button('Удалить',async()=>{
+      if(confirm(`Удалить «${p.title}»?`)){
+        await api(`${API.habits}${h.id}/`,'DELETE');
+        await load();
+      }
+    })
+  );
+
+  box.append(row);
+
+  return box;
+}
+
+function render(habits){
+  const list=$('#list');
+  const day=WEEK[new Date().getDay()];
+
+  const sorted=[...habits].sort(
+    (a,b)=>a.time.localeCompare(b.time)
+  );
+
+  const isToday=h=>{
+    const d=parse(h).days;
+    return !d.length || d.includes(day);
+  };
+
+  const today=sorted.filter(isToday);
+  const later=sorted.filter(h=>!isToday(h));
+
+  list.replaceChildren(
+    ...today.map(h=>card(h,true))
+  );
+
+  if(!habits.length){
+    list.append(
+      el('p','Пока пусто. Добавьте первую привычку.')
+    );
+  }
+
+  if(later.length){
+    list.append(
+      el('h2','Не сегодня'),
+      ...later.map(h=>card(h,false))
+    );
+  }
+
+  calculateStats(habits);
+}
+
+async function load(){
+  const name=(store.getItem('email') || '').split('@')[0];
+
+  $('#hello').textContent=
+    `Привет${name ? ', '+name : ''}! Сегодня ${
+      new Date().toLocaleDateString('ru',{
+        weekday:'long',
+        day:'numeric',
+        month:'long'
+      })
+    }.`;
+
+  render(all=await fetchAll());
+}
+
+function sync(){
+  $('#every').hidden=F.freq.value!=='some';
+  $('#days').hidden=F.freq.value!=='days';
+  $('#bonus').hidden=F.is_pleasant.checked;
+}
+
+async function open(h){
+  form.reset();
+  $('#err').textContent='';
+  editId=h?.id ?? null;
+
+  const pleasant=(await fetchAll()).filter(
+    x=>x.is_pleasant && x.id!==editId
+  );
+
+  F.related_habit.replaceChildren(
+    new Option('Нет',''),
+    ...pleasant.map(
+      x=>new Option(parse(x).title,x.id)
+    )
+  );
+
+  if(h){
+    const p=parse(h);
+    const unit=h.duration%3600 ? 60 : 3600;
+
+    Object.assign(p,{
+      unit,
+      amount:+(h.duration/unit).toFixed(4),
+      time:h.time.slice(0,5),
+      place:h.place,
+      reward:h.reward,
+      related_habit:h.related_habit ?? '',
+      part:{
+        Утро:'08:00',
+        День:'13:00',
+        Вечер:'19:00'
+      }[part(h.time)],
+      freq:p.days.length
+        ? 'days'
+        : h.periodicity>1
+          ? 'some'
+          : 'daily',
+      periodicity:Math.max(2,h.periodicity)
+    });
+
+    for(const k of [
+      'title','category','note','unit','amount',
+      'time','place','reward','related_habit',
+      'part','freq','periodicity'
+    ]){
+      F[k].value=p[k];
+    }
+
+    F.is_pleasant.checked=h.is_pleasant;
+    F.is_public.checked=h.is_public;
+
+    for(const c of form.querySelectorAll('[name=day]')){
+      c.checked=p.days.includes(c.value);
+    }
+  }
+
+  sync();
+  $('#dlg').showModal();
+}
+
+form.onsubmit=async e=>{
+  e.preventDefault();
+  $('#err').textContent='';
+
+  const freq=F.freq.value;
+  const pleasant=F.is_pleasant.checked;
+
+  const days=freq==='days'
+    ? [...form.querySelectorAll('[name=day]:checked')]
+        .map(c=>c.value)
+    : [];
+
+  const reward=pleasant ? '' : F.reward.value.trim();
+  const related=pleasant ? null : +F.related_habit.value || null;
+
+  if(freq==='days' && !days.length){
+    return $('#err').textContent='Выберите хотя бы один день.';
+  }
+
+  if(reward && related){
+    return $('#err').textContent=
+      'Выберите что-то одно: вознаграждение или связанную привычку.';
+  }
+
+  const seconds=Math.round(F.amount.value*F.unit.value);
+
+  if(!Number.isFinite(seconds) || seconds<1 || seconds>86400){
+    return $('#err').textContent=
+      'Продолжительность должна быть от 1 секунды до 24 часов.';
+  }
+
+  const action=[
+    F.title.value.trim(),
+    'Категория: '+F.category.value,
+    days.length && 'Дни: '+days.join(', '),
+    F.note.value.trim()
+  ].filter(Boolean).join('\n');
+
+  const body={
+    action,
+    duration:seconds,
+    time:F.time.value,
+    place:F.place.value,
+    reward,
+    related_habit:related,
+    periodicity:freq==='some'
+      ? +F.periodicity.value
+      : days.length
+        ? Math.floor(7/days.length)
+        : 1,
+    is_pleasant:pleasant,
+    is_public:F.is_public.checked
+  };
+
+  try{
+    await api(
+      editId
+        ? `${API.habits}${editId}/`
+        : API.habits,
+      editId?'PATCH':'POST',
+      body
+    );
+
+    $('#dlg').close();
+    await load();
+  }catch(x){
+    $('#err').textContent=x.message;
+  }
+};
+
+function show(logged){
+  $('#auth').hidden=logged;
+  $('#app').hidden=!logged;
+}
+
+function logout(){
+  ['access','refresh','email'].forEach(
+    k=>store.removeItem(k)
+  );
+
+  $('#dlg').close();
+  show(false);
+}
+
+$('#auth').onsubmit=run(async e=>{
+  const f=e.target;
+
+  const body={
+    email:f.login.value,
+    password:f.password.value
+  };
+
+  if(e.submitter.value==='register'){
+    await api(API.register,'POST',body);
+  }
+
+  const t=await api(API.token,'POST',body,false);
+
+  store.setItem('access',t.access);
+  store.setItem('refresh',t.refresh);
+  store.setItem('email',body.email);
+
+  f.reset();
+  show(true);
+  await load();
+});
+
+$('#presets').append(
+  ...PRESETS.map(p=>new Option(p[0]))
+);
+
+for(const d of [...WEEK.slice(1),WEEK[0]]){
+  const l=el('label');
+  const c=el('input');
+
+  c.type='checkbox';
+  c.name='day';
+  c.value=d;
+
+  l.append(c,d);
+  $('#days').append(l);
+}
+
+F.title.onchange=()=>{
+  const p=PRESETS.find(x=>x[0]===F.title.value);
+
+  if(p){
+    F.category.value=p[2];
+    F.amount.value=p[3];
+    F.unit.value=60;
+  }
+};
+
+F.part.onchange=()=>F.time.value=F.part.value;
+
+F.time.onchange=()=>{
+  F.part.value={
+    Утро:'08:00',
+    День:'13:00',
+    Вечер:'19:00'
+  }[part(F.time.value)];
+};
+
+F.freq.onchange=F.is_pleasant.onchange=sync;
+
+$('#cancel').onclick=()=>$('#dlg').close();
+$('#add').onclick=run(()=>open());
+$('#out').onclick=logout;
+
+// Переключение статистики
+document.querySelectorAll('#periods button').forEach(btn=>{
+  btn.onclick=()=>{
+    period=btn.dataset.period;
+
+    document.querySelectorAll('#periods button')
+      .forEach(b=>{
+        b.setAttribute(
+          'aria-current',
+          b===btn ? 'true' : 'false'
+        );
+      });
+
+    calculateStats(all);
+  };
+});
+
+if(store.getItem('refresh')){
+  show(true);
+  run(load)();
+}
+</script>
+</body>
+</html>
