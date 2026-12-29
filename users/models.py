@@ -1,4 +1,3 @@
-
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -75,6 +74,10 @@ class User(AbstractUser):
 class Payment(models.Model):
     """Модель платежа пользователя."""
 
+    class Currency(models.TextChoices):
+        CZK = "CZK", "CZK"
+        EUR = "EUR", "EUR"
+
     class PaymentStatus(models.TextChoices):
         PENDING = "pending", "Ожидает оплаты"
         PAID = "paid", "Оплачено"
@@ -122,6 +125,14 @@ class Payment(models.Model):
         verbose_name="Сумма оплаты",
     )
 
+    currency = models.CharField(
+        max_length=3,
+        choices=Currency.choices,
+        null=True,
+        blank=True,
+        verbose_name="Валюта",
+    )
+
     payment_url = models.URLField(
         blank=True,
         null=True,
@@ -147,6 +158,16 @@ class Payment(models.Model):
         default=PaymentStatus.PENDING,
         verbose_name="Статус платежа",
     )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["stripe_session_id"],
+                condition=models.Q(stripe_session_id__isnull=False)
+                & ~models.Q(stripe_session_id=""),
+                name="unique_nonempty_stripe_session_id",
+            )
+        ]
 
     def __str__(self):
         return f"{self.user.email} — {self.amount}"

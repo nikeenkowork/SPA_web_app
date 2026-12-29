@@ -1,3 +1,4 @@
+from users.models import CoursePurchase, Payment
 from users.permissions import IsModerator
 
 
@@ -6,10 +7,21 @@ def is_moderator(request):
 
 
 def has_course_access(request, course):
-    """Владелец, покупатель или модератор."""
+    """Return whether the authenticated user may read this course's content."""
     user = request.user
-    return (
-        course.owner_id == user.id
-        or course.purchases.filter(user=user).exists()
-        or is_moderator(request)
-    )
+    if not user.is_authenticated:
+        return False
+
+    if course.owner_id == user.id or is_moderator(request):
+        return True
+
+    if course.is_published and course.price <= 0:
+        return True
+
+    return CoursePurchase.objects.filter(
+        user=user,
+        course=course,
+        payment__user=user,
+        payment__course=course,
+        payment__status=Payment.PaymentStatus.PAID,
+    ).exists()

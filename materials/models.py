@@ -20,6 +20,22 @@ class Course(models.Model):
         verbose_name="Цена",
     )
 
+    price_czk = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        verbose_name="Цена в CZK",
+    )
+
+    price_eur = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        verbose_name="Цена в EUR",
+    )
+
     preview = models.ImageField(
         upload_to="courses/previews/",
         blank=True,

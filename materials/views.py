@@ -1,11 +1,11 @@
-from django.db.models import Q
+from django.db.models import F, Q
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import generics, viewsets
 from rest_framework.filters import OrderingFilter
 from rest_framework.permissions import SAFE_METHODS, IsAuthenticated
 
 from users.filters import PaymentFilter
-from users.models import Payment, Subscription
+from users.models import CoursePurchase, Payment, Subscription
 from users.permissions import IsModerator, IsOwner
 
 from .access import is_moderator
@@ -27,10 +27,20 @@ def readable_lessons(request):
         return lessons
 
     user = request.user
+    if not user.is_authenticated:
+        return lessons.none()
+
+    verified_course_ids = CoursePurchase.objects.filter(
+        user=user,
+        payment__user=user,
+        payment__status=Payment.PaymentStatus.PAID,
+    ).filter(payment__course_id=F("course_id")).values("course_id")
+
     return lessons.filter(
         Q(owner=user)
         | Q(course__owner=user)
-        | Q(course__purchases__user=user)
+        | Q(course__is_published=True, course__price__lte=0)
+        | Q(course_id__in=verified_course_ids)
     ).distinct()
 
 

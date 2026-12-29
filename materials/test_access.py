@@ -1,3 +1,4 @@
+from django.contrib.auth.models import Group
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -57,6 +58,177 @@ class CourseAccessTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response.data["lessons"]), 1)
+
+    def test_authenticated_user_can_access_published_free_course(self):
+        free_course = Course.objects.create(
+            name="Free course",
+            description="Open course",
+            price=0,
+            owner=self.owner,
+            is_published=True,
+        )
+        Lesson.objects.create(
+            course=free_course,
+            owner=self.owner,
+            name="Free lesson",
+            description="Open lesson",
+            video_url=VIDEO_URL,
+        )
+
+        self.login(self.stranger)
+        response = self.client.get(f"/api/courses/{free_course.id}/")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data["lessons"]), 1)
+
+    def test_authenticated_user_can_access_lessons_of_published_free_course(self):
+        free_course = Course.objects.create(
+            name="Free course",
+            description="Open course",
+            price=0,
+            owner=self.owner,
+            is_published=True,
+        )
+        free_lesson = Lesson.objects.create(
+            course=free_course,
+            owner=self.owner,
+            name="Free lesson",
+            description="Open lesson",
+            video_url=VIDEO_URL,
+        )
+
+        self.login(self.stranger)
+        list_response = self.client.get("/api/lessons/")
+        detail_response = self.client.get(f"/api/lessons/{free_lesson.id}/")
+
+        self.assertEqual(list_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(detail_response.status_code, status.HTTP_200_OK)
+        items = list_response.data.get("results", list_response.data)
+        self.assertIn(free_lesson.id, [item["id"] for item in items])
+
+    def test_unauthenticated_user_cannot_access_course_or_lesson_content(self):
+        free_course = Course.objects.create(
+            name="Free course",
+            description="Open course",
+            price=0,
+            owner=self.owner,
+            is_published=True,
+        )
+        free_lesson = Lesson.objects.create(
+            course=free_course,
+            owner=self.owner,
+            name="Free lesson",
+            description="Open lesson",
+            video_url=VIDEO_URL,
+        )
+
+        self.client.force_authenticate(user=None)
+        course_response = self.client.get(f"/api/courses/{free_course.id}/")
+        lesson_response = self.client.get(f"/api/lessons/{free_lesson.id}/")
+
+        self.assertEqual(course_response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(lesson_response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_paid_course_content_is_hidden_without_purchase(self):
+        self.login(self.stranger)
+
+        course_response = self.client.get(self.course_url)
+        lesson_response = self.client.get(self.lesson_url)
+
+        # Published paid course metadata remains discoverable; its lessons do not.
+        self.assertEqual(course_response.status_code, status.HTTP_200_OK)
+        self.assertNotIn("lessons", course_response.data)
+        self.assertEqual(lesson_response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_pending_payment_does_not_grant_course_access(self):
+        Payment.objects.filter(user=self.buyer, course=self.course).update(
+            status=Payment.PaymentStatus.PENDING
+        )
+
+        self.login(self.buyer)
+        course_response = self.client.get(self.course_url)
+        lesson_response = self.client.get(self.lesson_url)
+
+        self.assertNotIn("lessons", course_response.data)
+        self.assertEqual(lesson_response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_paid_course_with_paid_purchase_grants_course_and_lesson_access(self):
+        self.login(self.buyer)
+
+        course_response = self.client.get(self.course_url)
+        lesson_response = self.client.get(self.lesson_url)
+
+        self.assertEqual(course_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(course_response.data["lessons"]), 1)
+        self.assertEqual(lesson_response.status_code, status.HTTP_200_OK)
+
+    def test_free_course_access_does_not_allow_course_edit_or_delete(self):
+        free_course = Course.objects.create(
+            name="Free course",
+            description="Open course",
+            price=0,
+            owner=self.owner,
+            is_published=True,
+        )
+        self.login(self.stranger)
+
+        edit_response = self.client.patch(
+            f"/api/courses/{free_course.id}/", {"name": "Changed"}, format="json"
+        )
+        delete_response = self.client.delete(f"/api/courses/{free_course.id}/")
+
+        self.assertEqual(edit_response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(delete_response.status_code, status.HTTP_404_NOT_FOUND)
+        free_course.refresh_from_db()
+        self.assertEqual(free_course.name, "Free course")
+
+    def test_owner_can_manage_unpublished_course(self):
+        self.login(self.owner)
+
+        response = self.client.patch(
+            self.course_url, {"name": "Owner updated"}, format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_moderator_can_read_and_manage_unpublished_course(self):
+        moderator = self.make_user("moderator@example.com")
+        group, _ = Group.objects.get_or_create(name="Модераторы")
+        moderator.groups.add(group)
+        self.course.is_published = False
+        self.course.save(update_fields=["is_published"])
+        self.login(moderator)
+
+        read_response = self.client.get(self.course_url)
+        edit_response = self.client.patch(
+            self.course_url, {"name": "Moderator updated"}, format="json"
+        )
+
+        self.assertEqual(read_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(edit_response.status_code, status.HTTP_200_OK)
+
+    def test_unpublished_free_course_is_not_open_to_other_users(self):
+        unpublished = Course.objects.create(
+            name="Unpublished free course",
+            description="Not open yet",
+            price=0,
+            owner=self.owner,
+            is_published=False,
+        )
+        lesson = Lesson.objects.create(
+            course=unpublished,
+            owner=self.owner,
+            name="Unpublished lesson",
+            description="Not open yet",
+            video_url=VIDEO_URL,
+        )
+        self.login(self.stranger)
+
+        course_response = self.client.get(f"/api/courses/{unpublished.id}/")
+        lesson_response = self.client.get(f"/api/lessons/{lesson.id}/")
+
+        self.assertEqual(course_response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(lesson_response.status_code, status.HTTP_404_NOT_FOUND)
 
     def test_stranger_sees_published_course_without_lessons(self):
         self.login(self.stranger)

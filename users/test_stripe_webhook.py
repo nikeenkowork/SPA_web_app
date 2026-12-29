@@ -1,4 +1,5 @@
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import stripe
@@ -10,7 +11,10 @@ from users.models import CoursePurchase, Payment, User
 from users.services.stripe_service import create_checkout_session
 
 
-@override_settings(STRIPE_WEBHOOK_SECRET="whsec_test")
+@override_settings(
+    STRIPE_SECRET_KEY="sk_test_dummy",
+    STRIPE_WEBHOOK_SECRET="whsec_test",
+)
 class StripeWebhookTests(APITestCase):
     url = "/api/stripe/webhook/"
 
@@ -32,6 +36,7 @@ class StripeWebhookTests(APITestCase):
             user=self.user,
             course=self.course,
             amount=Decimal("10.00"),
+            currency=Payment.Currency.CZK,
             payment_method=Payment.PaymentMethod.STRIPE,
             status=Payment.PaymentStatus.PENDING,
             stripe_session_id="cs_test_123",
@@ -41,7 +46,11 @@ class StripeWebhookTests(APITestCase):
             "payment_status": "paid",
             "amount_total": 1000,
             "currency": "czk",
-            "metadata": {"payment_id": str(self.payment.id)},
+            "metadata": {
+                "payment_id": str(self.payment.id),
+                "user_id": str(self.user.id),
+                "course_id": str(self.course.id),
+            },
         }
 
     def post_event(self, event_type, session=None):
@@ -124,6 +133,72 @@ class StripeWebhookTests(APITestCase):
             ).exists()
         )
 
+    def test_signed_webhook_binds_session_when_api_persistence_has_not_finished(self):
+        self.payment.stripe_session_id = None
+        self.payment.save(update_fields=["stripe_session_id"])
+
+        response = self.post_event("checkout.session.completed")
+
+        self.assertEqual(response.status_code, 200)
+        self.payment.refresh_from_db()
+        self.assertEqual(self.payment.stripe_session_id, "cs_test_123")
+        self.assertEqual(self.payment.status, Payment.PaymentStatus.PAID)
+        self.assertTrue(CoursePurchase.objects.filter(payment=self.payment).exists())
+
+    def test_verified_paid_session_can_reconcile_local_failed_status(self):
+        self.payment.status = Payment.PaymentStatus.FAILED
+        self.payment.save(update_fields=["status"])
+
+        response = self.post_event("checkout.session.completed")
+
+        self.assertEqual(response.status_code, 200)
+        self.payment.refresh_from_db()
+        self.assertEqual(self.payment.status, Payment.PaymentStatus.PAID)
+        self.assertTrue(CoursePurchase.objects.filter(payment=self.payment).exists())
+
+    def test_completed_paid_eur_session_grants_access(self):
+        self.payment.currency = Payment.Currency.EUR
+        self.payment.save(update_fields=["currency"])
+        session = {**self.session, "currency": "eur"}
+
+        response = self.post_event("checkout.session.completed", session)
+
+        self.assertEqual(response.status_code, 200)
+        self.payment.refresh_from_db()
+        self.assertEqual(self.payment.status, Payment.PaymentStatus.PAID)
+        self.assertTrue(CoursePurchase.objects.filter(payment=self.payment).exists())
+
+    def test_null_currency_payment_cannot_confirm_new_purchase(self):
+        self.payment.currency = None
+        self.payment.save(update_fields=["currency"])
+
+        response = self.post_event("checkout.session.completed")
+
+        self.assertEqual(response.status_code, 400)
+        self.payment.refresh_from_db()
+        self.assertEqual(self.payment.status, Payment.PaymentStatus.PENDING)
+        self.assertFalse(CoursePurchase.objects.exists())
+
+    def test_existing_paid_null_currency_purchase_remains_idempotent(self):
+        self.payment.currency = None
+        self.payment.status = Payment.PaymentStatus.PAID
+        self.payment.save(update_fields=["currency", "status"])
+        purchase = CoursePurchase.objects.create(
+            user=self.user,
+            course=self.course,
+            payment=self.payment,
+        )
+
+        response = self.post_event("checkout.session.completed")
+
+        self.assertEqual(response.status_code, 200)
+        self.payment.refresh_from_db()
+        purchase.refresh_from_db()
+        self.assertIsNone(self.payment.currency)
+        self.assertEqual(self.payment.status, Payment.PaymentStatus.PAID)
+        self.assertEqual(purchase.payment_id, self.payment.id)
+        self.assertEqual(CoursePurchase.objects.count(), 1)
+
     def test_async_payment_succeeded_grants_access(self):
         response = self.post_event("checkout.session.async_payment_succeeded")
 
@@ -163,6 +238,23 @@ class StripeWebhookTests(APITestCase):
 
         self.assertEqual(response.status_code, 400)
         self.assertFalse(CoursePurchase.objects.exists())
+
+    def test_session_metadata_must_match_payment_user_and_course(self):
+        invalid_sessions = (
+            {**self.session, "metadata": {**self.session["metadata"], "user_id": "9999"}},
+            {
+                **self.session,
+                "metadata": {**self.session["metadata"], "course_id": "9999"},
+            },
+        )
+
+        for session in invalid_sessions:
+            with self.subTest(metadata=session["metadata"]):
+                response = self.post_event("checkout.session.completed", session)
+                self.assertEqual(response.status_code, 400)
+                self.assertFalse(CoursePurchase.objects.exists())
+                self.payment.refresh_from_db()
+                self.assertEqual(self.payment.status, Payment.PaymentStatus.PENDING)
 
     def test_existing_course_owner_is_logged_without_duplicate_purchase(self):
         previous_payment = Payment.objects.create(
@@ -205,7 +297,10 @@ class StripeWebhookTests(APITestCase):
     def test_checkout_uses_return_urls_from_settings(self):
         with patch(
             "users.services.stripe_service.stripe.checkout.Session.create",
-            return_value={"id": "cs_created", "url": "https://checkout.example"},
+            return_value=SimpleNamespace(
+                id="cs_created",
+                url="https://checkout.example",
+            ),
         ) as create_session:
             create_checkout_session(self.payment)
 
