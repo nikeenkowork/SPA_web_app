@@ -39,6 +39,7 @@ from .services.stripe_service import (
     process_checkout_session,
     reconcile_checkout_sessions,
     retrieve_checkout_session,
+    stripe_field,
 )
 
 
@@ -73,7 +74,7 @@ class StripeWebhookView(APIView):
         if hasattr(event, "to_dict"):
             event = event.to_dict()
 
-        event_type = event.get("type")
+        event_type = stripe_field(event, "type")
         if event_type not in {
             "checkout.session.completed",
             "checkout.session.async_payment_succeeded",
@@ -81,7 +82,8 @@ class StripeWebhookView(APIView):
             return Response(status=status.HTTP_200_OK)
 
         try:
-            process_checkout_session(event["data"]["object"])
+            data = stripe_field(event, "data")
+            process_checkout_session(stripe_field(data, "object"))
         except StripePaymentMismatch:
             return Response(
                 {"detail": "Stripe Checkout Session does not match a Payment."},
@@ -358,9 +360,9 @@ class CreatePaymentView(APIView):
                 )
             if (
                 not session
-                or session.get("id") != payment.stripe_session_id
-                or session.get("status") != "open"
-                or not session.get("url")
+                or stripe_field(session, "id") != payment.stripe_session_id
+                or stripe_field(session, "status") != "open"
+                or not stripe_field(session, "url")
             ):
                 return Response(
                     {"detail": "The existing Checkout Session is no longer payable."},
@@ -369,8 +371,8 @@ class CreatePaymentView(APIView):
             return Response(
                 {
                     "payment_id": payment.id,
-                    "payment_url": session.get("url"),
-                    "session_id": session.get("id"),
+                    "payment_url": stripe_field(session, "url"),
+                    "session_id": stripe_field(session, "id"),
                     "currency": payment.currency.lower(),
                 },
                 status=status.HTTP_200_OK,

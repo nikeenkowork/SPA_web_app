@@ -1,5 +1,6 @@
 
 import logging
+from collections.abc import Mapping
 from decimal import Decimal, InvalidOperation
 
 import stripe
@@ -14,6 +15,20 @@ from users.models import CoursePurchase, Payment
 stripe.api_key = settings.STRIPE_SECRET_KEY
 
 logger = logging.getLogger(__name__)
+
+
+def stripe_field(resource, name, default=None):
+    """Read a field from a StripeObject or a plain mapping.
+
+    Stripe's SDK resource objects are not dictionaries and intentionally reject
+    ``.get()``. Mappings are still accepted for fixtures and decoded payloads.
+    """
+    if isinstance(resource, Mapping):
+        return resource.get(name, default)
+    try:
+        return getattr(resource, name)
+    except AttributeError:
+        return default
 
 
 class StripePaymentMismatch(Exception):
@@ -106,7 +121,7 @@ def create_checkout_session(payment):
         idempotency_key=f"ritm-payment-checkout-{payment.pk}",
     )
 
-    if not session or not getattr(session, "id", None) or not getattr(session, "url", None):
+    if not session or not stripe_field(session, "id") or not stripe_field(session, "url"):
         raise StripePaymentMismatch("Stripe returned an invalid Checkout Session.")
 
     return session
@@ -122,13 +137,21 @@ def expire_checkout_session(session_id):
     """Expire an open Session and verify the authoritative resulting state."""
     _configure_stripe_api_key()
     session = stripe.checkout.Session.expire(session_id)
-    if session and session.get("id") == session_id and session.get("status") == "expired":
+    if (
+        session
+        and stripe_field(session, "id") == session_id
+        and stripe_field(session, "status") == "expired"
+    ):
         return session
 
     # Expiration can race with completion or another expiration request. Read
     # the Session again and only treat an authoritative expired state as safe.
     session = retrieve_checkout_session(session_id)
-    if session and session.get("id") == session_id and session.get("status") == "expired":
+    if (
+        session
+        and stripe_field(session, "id") == session_id
+        and stripe_field(session, "status") == "expired"
+    ):
         return session
     raise StripePaymentMismatch("Checkout Session expiration was not confirmed.")
 
@@ -147,10 +170,10 @@ def reconcile_checkout_sessions(payments, requested_currency):
             continue
 
         session = retrieve_checkout_session(payment.stripe_session_id)
-        if not session or session.get("id") != payment.stripe_session_id:
+        if not session or stripe_field(session, "id") != payment.stripe_session_id:
             raise StripePaymentMismatch("Stripe returned a mismatched Checkout Session.")
 
-        session_status = session.get("status")
+        session_status = stripe_field(session, "status")
         same_currency = (
             payment.currency is not None
             and payment_currency_code(payment.currency) == requested_currency
@@ -193,19 +216,19 @@ def reconcile_checkout_sessions(payments, requested_currency):
 
 def process_checkout_session(session):
     """Проверяет оплаченный Checkout Session и выдаёт доступ один раз."""
-    if session.get("payment_status") != "paid":
+    if stripe_field(session, "payment_status") != "paid":
         return "unpaid"
 
-    session_id = session.get("id")
-    metadata = session.get("metadata") or {}
-    payment_id = metadata.get("payment_id")
-    metadata_user_id = metadata.get("user_id")
-    metadata_course_id = metadata.get("course_id")
+    session_id = stripe_field(session, "id")
+    metadata = stripe_field(session, "metadata") or {}
+    payment_id = stripe_field(metadata, "payment_id")
+    metadata_user_id = stripe_field(metadata, "user_id")
+    metadata_course_id = stripe_field(metadata, "course_id")
     if not session_id or not payment_id or not metadata_user_id or not metadata_course_id:
         raise StripePaymentMismatch("Checkout Session is missing payment linkage.")
 
-    amount_total = session.get("amount_total")
-    currency = session.get("currency")
+    amount_total = stripe_field(session, "amount_total")
+    currency = stripe_field(session, "currency")
     try:
         paid_minor_units = Decimal(str(amount_total))
     except (InvalidOperation, TypeError, ValueError):
@@ -253,7 +276,7 @@ def process_checkout_session(session):
         expected_minor_units = amount_to_minor_units(payment.amount)
         if paid_minor_units != Decimal(expected_minor_units):
             raise StripePaymentMismatch("Checkout Session amount does not match Payment.")
-        if not isinstance(currency, str) or currency != session.get("currency"):
+        if not isinstance(currency, str) or currency != stripe_field(session, "currency"):
             raise StripePaymentMismatch("Checkout Session currency does not match Payment.")
         if payment.status not in {
             Payment.PaymentStatus.PENDING,

@@ -1,6 +1,5 @@
 from decimal import Decimal
 from datetime import timedelta
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import stripe
@@ -17,6 +16,10 @@ from users.services.stripe_service import (
     amount_to_minor_units,
     create_checkout_session,
 )
+
+
+def stripe_session(**fields):
+    return stripe.checkout.Session.construct_from(fields, None)
 
 
 @override_settings(
@@ -46,7 +49,7 @@ class DualCurrencyPaymentAPITests(APITestCase):
     def mock_checkout(self, session_id="cs_phase3", url="https://checkout.example/pay"):
         return patch(
             "users.services.stripe_service.stripe.checkout.Session.create",
-            return_value=SimpleNamespace(id=session_id, url=url),
+            return_value=stripe_session(id=session_id, url=url),
         )
 
     def post_payment(self, currency, **extra):
@@ -269,11 +272,11 @@ class DualCurrencyPaymentAPITests(APITestCase):
             self.mock_checkout("cs_reused") as create_session,
             patch(
                 "users.services.stripe_service.stripe.checkout.Session.retrieve",
-                return_value={
-                    "id": "cs_reused",
-                    "status": "open",
-                    "url": "https://checkout.example/pay",
-                },
+                return_value=stripe_session(
+                    id="cs_reused",
+                    status="open",
+                    url="https://checkout.example/pay",
+                ),
             ),
         ):
             first = self.post_payment("czk")
@@ -329,7 +332,9 @@ class DualCurrencyPaymentAPITests(APITestCase):
         with (
             patch(
                 "users.services.stripe_service.stripe.checkout.Session.retrieve",
-                return_value={"id": "cs_expired", "status": "expired", "url": None},
+                return_value=stripe_session(
+                    id="cs_expired", status="expired", url=None
+                ),
             ),
             self.mock_checkout("cs_replacement") as create_session,
         ):
@@ -382,11 +387,17 @@ class DualCurrencyPaymentAPITests(APITestCase):
         with (
             patch(
                 "users.services.stripe_service.stripe.checkout.Session.retrieve",
-                return_value={"id": "cs_eur_open", "status": "open", "url": "https://checkout.example/eur"},
+                return_value=stripe_session(
+                    id="cs_eur_open",
+                    status="open",
+                    url="https://checkout.example/eur",
+                ),
             ),
             patch(
                 "users.services.stripe_service.stripe.checkout.Session.expire",
-                return_value={"id": "cs_eur_open", "status": "expired"},
+                return_value=stripe_session(
+                    id="cs_eur_open", status="expired"
+                ),
             ) as expire_session,
             self.mock_checkout("cs_czk_new") as create_session,
         ):
@@ -413,13 +424,21 @@ class DualCurrencyPaymentAPITests(APITestCase):
         with (
             patch(
                 "users.services.stripe_service.stripe.checkout.Session.expire",
-                return_value={"id": "cs_eur_open", "status": "open"},
+                return_value=stripe_session(id="cs_eur_open", status="open"),
             ),
             patch(
                 "users.services.stripe_service.stripe.checkout.Session.retrieve",
                 side_effect=[
-                    {"id": "cs_eur_open", "status": "open", "url": "https://checkout.example/eur"},
-                    {"id": "cs_eur_open", "status": "open", "url": "https://checkout.example/eur"},
+                    stripe_session(
+                        id="cs_eur_open",
+                        status="open",
+                        url="https://checkout.example/eur",
+                    ),
+                    stripe_session(
+                        id="cs_eur_open",
+                        status="open",
+                        url="https://checkout.example/eur",
+                    ),
                 ],
             ),
             self.mock_checkout() as create_session,

@@ -1,5 +1,8 @@
+import hashlib
+import hmac
+import json
+import time
 from decimal import Decimal
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import stripe
@@ -11,9 +14,23 @@ from users.models import CoursePurchase, Payment, User
 from users.services.stripe_service import create_checkout_session
 
 
+DUMMY_WEBHOOK_SECRET = "whsec_test"
+
+
+def sign_payload(payload, secret):
+    timestamp = int(time.time())
+    signed_payload = str(timestamp).encode() + b"." + payload
+    signature = hmac.new(
+        secret.encode(),
+        signed_payload,
+        hashlib.sha256,
+    ).hexdigest()
+    return f"t={timestamp},v1={signature}"
+
+
 @override_settings(
     STRIPE_SECRET_KEY="sk_test_dummy",
-    STRIPE_WEBHOOK_SECRET="whsec_test",
+    STRIPE_WEBHOOK_SECRET=DUMMY_WEBHOOK_SECRET,
 )
 class StripeWebhookTests(APITestCase):
     url = "/api/stripe/webhook/"
@@ -73,6 +90,28 @@ class StripeWebhookTests(APITestCase):
             "test-signature",
         )
         return response
+
+    def test_signed_webhook_verifies_real_event_and_session_objects(self):
+        event = {
+            "id": "evt_local_signed_test",
+            "object": "event",
+            "type": "checkout.session.completed",
+            "data": {"object": self.session},
+        }
+        payload = json.dumps(event, separators=(",", ":")).encode()
+        signature = sign_payload(payload, DUMMY_WEBHOOK_SECRET)
+
+        response = self.client.post(
+            self.url,
+            data=payload,
+            content_type="application/json",
+            HTTP_STRIPE_SIGNATURE=signature,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.payment.refresh_from_db()
+        self.assertEqual(self.payment.status, Payment.PaymentStatus.PAID)
+        self.assertTrue(CoursePurchase.objects.filter(payment=self.payment).exists())
 
     @override_settings(STRIPE_WEBHOOK_SECRET="")
     def test_empty_webhook_secret_rejects_request_without_verification(self):
@@ -297,9 +336,12 @@ class StripeWebhookTests(APITestCase):
     def test_checkout_uses_return_urls_from_settings(self):
         with patch(
             "users.services.stripe_service.stripe.checkout.Session.create",
-            return_value=SimpleNamespace(
-                id="cs_created",
-                url="https://checkout.example",
+            return_value=stripe.checkout.Session.construct_from(
+                {
+                    "id": "cs_created",
+                    "url": "https://checkout.example",
+                },
+                None,
             ),
         ) as create_session:
             create_checkout_session(self.payment)
