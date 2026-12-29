@@ -30,6 +30,28 @@ from drf_spectacular.views import (
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    # Stable app-scoped API namespaces. Existing root routes below remain
+    # available for clients that still use the original paths.
+    path(
+        "api/v1/materials/",
+        include(("materials.urls", "materials"), namespace="materials"),
+    ),
+    path(
+        "api/v1/users/",
+        include(("users.urls", "users"), namespace="users"),
+    ),
+    path(
+        "api/v1/habits/",
+        include(("habits.urls", "habits"), namespace="habits"),
+    ),
+    path(
+        "api/hobbit/",
+        include(("habits.urls", "habits"), namespace="hobbit"),
+    ),
+    path(
+        "api/academy/",
+        include(("materials.urls", "materials"), namespace="academy"),
+    ),
     path("api/", include("materials.urls")),
     path("api/", include("users.urls")),
     path("api/token/", TokenObtainPairView.as_view(), name="token_obtain_pair"),

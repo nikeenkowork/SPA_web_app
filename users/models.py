@@ -1,4 +1,6 @@
+
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 
@@ -73,6 +75,12 @@ class User(AbstractUser):
 class Payment(models.Model):
     """Модель платежа пользователя."""
 
+    class PaymentStatus(models.TextChoices):
+        PENDING = "pending", "Ожидает оплаты"
+        PAID = "paid", "Оплачено"
+        FAILED = "failed", "Ошибка оплаты"
+        CANCELED = "canceled", "Отменено"
+
     class PaymentMethod(models.TextChoices):
         CASH = "cash", "Наличные"
         TRANSFER = "transfer", "Перевод на счет"
@@ -133,6 +141,13 @@ class Payment(models.Model):
         verbose_name="Способ оплаты",
     )
 
+    status = models.CharField(
+        max_length=20,
+        choices=PaymentStatus.choices,
+        default=PaymentStatus.PENDING,
+        verbose_name="Статус платежа",
+    )
+
     def __str__(self):
         return f"{self.user.email} — {self.amount}"
 
@@ -158,6 +173,73 @@ class Subscription(models.Model):
         unique_together = ("user", "course")
         verbose_name = "Подписка"
         verbose_name_plural = "Подписки"
+
+    def __str__(self):
+        return f"{self.user.email} — {self.course.name}"
+
+
+class CoursePurchase(models.Model):
+    """Покупка курса с постоянным доступом."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="course_purchases",
+        verbose_name="Пользователь",
+    )
+
+    course = models.ForeignKey(
+        Course,
+        on_delete=models.PROTECT,
+        related_name="purchases",
+        verbose_name="Купленный курс",
+    )
+
+    payment = models.OneToOneField(
+        Payment,
+        on_delete=models.PROTECT,
+        related_name="course_purchase",
+        verbose_name="Платёж",
+    )
+
+    purchased_at = models.DateTimeField(
+        auto_now_add=True,
+        verbose_name="Дата покупки",
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "course"],
+                name="unique_user_course_purchase",
+            )
+        ]
+        verbose_name = "Покупка курса"
+        verbose_name_plural = "Покупки курсов"
+
+    def clean(self):
+        super().clean()
+
+        if not self.payment_id:
+            return
+
+        payment = self.payment
+        if payment.status != Payment.PaymentStatus.PAID:
+            raise ValidationError(
+                {"payment": "Покупку можно создать только после подтверждения оплаты."}
+            )
+        if payment.user_id != self.user_id:
+            raise ValidationError(
+                {"payment": "Платёж должен принадлежать покупателю курса."}
+            )
+        if payment.course_id != self.course_id:
+            raise ValidationError(
+                {"payment": "Платёж должен относиться к покупаемому курсу."}
+            )
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.user.email} — {self.course.name}"

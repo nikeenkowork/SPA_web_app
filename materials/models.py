@@ -26,8 +26,14 @@ class Course(models.Model):
         null=True,
         verbose_name="Превью",
     )
+
     description = models.TextField(
         verbose_name="Описание",
+    )
+
+    is_published = models.BooleanField(
+        default=False,
+        verbose_name="Опубликован",
     )
 
     def __str__(self):

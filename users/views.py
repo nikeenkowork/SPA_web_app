@@ -4,7 +4,7 @@ from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import generics, status, viewsets
 from rest_framework.filters import OrderingFilter
 from rest_framework.generics import ListAPIView
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -21,19 +21,20 @@ from .serializers import (
     UserRegistrationSerializer,
     UserSerializer,
 )
-from .services.stripe_service import (
-    create_checkout_session,
-    create_stripe_price,
-    create_stripe_product,
-)
+from .services.stripe_service import create_checkout_session
 
 
 class PaymentListView(ListAPIView):
     """Список платежей."""
 
-    queryset = Payment.objects.all()
     serializer_class = PaymentSerializer
     permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        payments = Payment.objects.all()
+        if self.request.user.is_staff:
+            return payments
+        return payments.filter(user=self.request.user)
 
     filter_backends = [
         DjangoFilterBackend,
@@ -49,9 +50,19 @@ class PaymentListView(ListAPIView):
 class UserViewSet(viewsets.ModelViewSet):
     """CRUD пользователей."""
 
-    queryset = User.objects.all()
     serializer_class = UserSerializer
-    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        if self.request.user.is_staff:
+            return User.objects.all()
+        return User.objects.filter(pk=self.request.user.pk)
+
+    def get_permissions(self):
+        if self.action in {"retrieve", "update", "partial_update"}:
+            permission_classes = [IsAuthenticated]
+        else:
+            permission_classes = [IsAdminUser]
+        return [permission() for permission in permission_classes]
 
 
 class RegistrationView(generics.CreateAPIView):
@@ -139,22 +150,32 @@ class CreatePaymentView(APIView):
         course = get_object_or_404(
             Course,
             id=course_id,
+            is_published=True,
         )
 
-        product = create_stripe_product(course)
-
-        price = create_stripe_price(
-            course,
-            product.id,
-        )
-
-        session = create_checkout_session(price.id)
+        if request.user.course_purchases.filter(course=course).exists():
+            return Response(
+                {"detail": "Курс уже куплен."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         payment = Payment.objects.create(
             user=request.user,
             course=course,
             amount=course.price,
-            payment_method="transfer",
+            payment_method=Payment.PaymentMethod.STRIPE,
+            status=Payment.PaymentStatus.PENDING,
+        )
+
+        session = create_checkout_session(payment)
+
+        payment.stripe_session_id = session.id
+        payment.payment_url = session.url
+        payment.save(
+            update_fields=[
+                "stripe_session_id",
+                "payment_url",
+            ]
         )
 
         return Response(

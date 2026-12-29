@@ -1,43 +1,43 @@
-from decimal import Decimal
 
 import stripe
 from django.conf import settings
 
+
 stripe.api_key = settings.STRIPE_SECRET_KEY
 
 
-def create_stripe_product(course):
-    product = stripe.Product.create(
-        name=course.name,
-        description=course.description,
-    )
+def create_checkout_session(payment):
+    """Создаёт Stripe Checkout Session для платежа."""
 
-    return product
+    course = payment.course
 
+    amount = int(payment.amount * 100)
 
-def create_stripe_price(course, product_id):
-    amount = int(Decimal(str(course.price)) * 100)
-
-    price = stripe.Price.create(
-        product=product_id,
-        unit_amount=amount,
-        currency="czk",
-    )
-
-    return price
-
-
-def create_checkout_session(price_id):
     session = stripe.checkout.Session.create(
         mode="payment",
         line_items=[
             {
-                "price": price_id,
+                "price_data": {
+                    "currency": "czk",
+                    "unit_amount": amount,
+                    "product_data": {
+                        "name": course.name,
+                        "description": course.description[:500],
+                    },
+                },
                 "quantity": 1,
             }
         ],
-        success_url="http://localhost:8000/payment/success/",
-        cancel_url="http://localhost:8000/payment/cancel/",
+        metadata={
+            "payment_id": str(payment.id),
+            "user_id": str(payment.user_id),
+            "course_id": str(course.id),
+        },
+        success_url=(
+            "http://127.0.0.1:8000/payment/success/"
+            "?session_id={CHECKOUT_SESSION_ID}"
+        ),
+        cancel_url="http://127.0.0.1:8000/payment/cancel/",
     )
 
     return session
