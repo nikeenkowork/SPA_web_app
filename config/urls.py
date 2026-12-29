@@ -18,6 +18,7 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import include, path
 from django.views.generic import TemplateView
+from users.views import StripeWebhookView
 from rest_framework_simplejwt.views import (
     TokenObtainPairView,
     TokenRefreshView,
@@ -30,6 +31,11 @@ from drf_spectacular.views import (
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path(
+        "api/stripe/webhook/",
+        StripeWebhookView.as_view(),
+        name="stripe-webhook",
+    ),
     # Stable app-scoped API namespaces. Existing root routes below remain
     # available for clients that still use the original paths.
     path(

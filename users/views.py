@@ -1,3 +1,8 @@
+import stripe
+from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
+from django.utils.decorators import method_decorator
+from django.views.decorators.csrf import csrf_exempt
 from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import OpenApiResponse, extend_schema
@@ -21,7 +26,58 @@ from .serializers import (
     UserRegistrationSerializer,
     UserSerializer,
 )
-from .services.stripe_service import create_checkout_session
+from .services.stripe_service import (
+    StripePaymentMismatch,
+    construct_webhook_event,
+    create_checkout_session,
+    process_checkout_session,
+)
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class StripeWebhookView(APIView):
+    """Принимает события Stripe, проверяя их подпись по исходному телу."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        if not settings.STRIPE_WEBHOOK_SECRET:
+            return Response(
+                {"detail": "Stripe webhook is not configured."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        signature = request.headers.get("Stripe-Signature", "")
+        try:
+            event = construct_webhook_event(request.body, signature)
+        except (stripe.SignatureVerificationError, ValueError):
+            return Response(
+                {"detail": "Invalid Stripe webhook signature or payload."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except ImproperlyConfigured:
+            return Response(
+                {"detail": "Stripe webhook is not configured."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        event_type = event.get("type")
+        if event_type not in {
+            "checkout.session.completed",
+            "checkout.session.async_payment_succeeded",
+        }:
+            return Response(status=status.HTTP_200_OK)
+
+        try:
+            process_checkout_session(event["data"]["object"])
+        except StripePaymentMismatch:
+            return Response(
+                {"detail": "Stripe Checkout Session does not match a Payment."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(status=status.HTTP_200_OK)
 
 
 class PaymentListView(ListAPIView):
