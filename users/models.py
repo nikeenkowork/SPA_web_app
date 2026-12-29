@@ -134,6 +134,7 @@ class Payment(models.Model):
     )
 
     payment_url = models.URLField(
+        max_length=2000,
         blank=True,
         null=True,
         verbose_name="Ссылка на оплату",

@@ -56,6 +56,22 @@ class DualCurrencyPaymentAPITests(APITestCase):
             format="json",
         )
 
+    def test_payment_saves_long_checkout_url_in_postgresql(self):
+        checkout_url = "https://checkout.stripe.com/c/pay/" + ("x" * 512)
+        payment = Payment.objects.create(
+            user=self.user,
+            course=self.course,
+            amount=Decimal("24.50"),
+            currency=Payment.Currency.CZK,
+            payment_method=Payment.PaymentMethod.STRIPE,
+            status=Payment.PaymentStatus.PENDING,
+            payment_url=checkout_url,
+        )
+
+        payment.refresh_from_db()
+        self.assertGreater(len(payment.payment_url), 200)
+        self.assertEqual(payment.payment_url, checkout_url)
+
     def test_creates_czk_payment_and_checkout_from_course_czk_price(self):
         with self.mock_checkout() as create_session:
             response = self.post_payment("czk")

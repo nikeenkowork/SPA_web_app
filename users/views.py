@@ -70,6 +70,9 @@ class StripeWebhookView(APIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
+        if hasattr(event, "to_dict"):
+            event = event.to_dict()
+
         event_type = event.get("type")
         if event_type not in {
             "checkout.session.completed",
