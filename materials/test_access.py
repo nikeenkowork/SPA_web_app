@@ -59,6 +59,158 @@ class CourseAccessTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response.data["lessons"]), 1)
 
+    def test_purchased_filter_returns_only_courses_with_paid_purchase(self):
+        pending_course = Course.objects.create(
+            name="Pending course",
+            description="Not purchased yet",
+            price=100,
+            owner=self.owner,
+            is_published=True,
+        )
+        pending_payment = Payment.objects.create(
+            user=self.buyer,
+            course=pending_course,
+            amount=100,
+            payment_method=Payment.PaymentMethod.STRIPE,
+            status=Payment.PaymentStatus.PAID,
+        )
+        CoursePurchase.objects.create(
+            user=self.buyer,
+            course=pending_course,
+            payment=pending_payment,
+        )
+        Payment.objects.filter(pk=pending_payment.pk).update(
+            status=Payment.PaymentStatus.PENDING
+        )
+
+        canceled_course = Course.objects.create(
+            name="Canceled course",
+            description="Payment was canceled",
+            price=100,
+            owner=self.owner,
+            is_published=True,
+        )
+        canceled_payment = Payment.objects.create(
+            user=self.buyer,
+            course=canceled_course,
+            amount=100,
+            payment_method=Payment.PaymentMethod.STRIPE,
+            status=Payment.PaymentStatus.PAID,
+        )
+        CoursePurchase.objects.create(
+            user=self.buyer,
+            course=canceled_course,
+            payment=canceled_payment,
+        )
+        Payment.objects.filter(pk=canceled_payment.pk).update(
+            status=Payment.PaymentStatus.CANCELED
+        )
+
+        self.login(self.buyer)
+        response = self.client.get("/api/courses/?purchased=true")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        ids = [course["id"] for course in response.data["results"]]
+        self.assertEqual(ids, [self.course.id])
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_purchased_filter_excludes_free_owned_and_moderator_access(self):
+        free_course = Course.objects.create(
+            name="Free course",
+            description="Available without purchase",
+            price=0,
+            owner=self.owner,
+            is_published=True,
+        )
+        Lesson.objects.create(
+            course=free_course,
+            owner=self.owner,
+            name="Free lesson",
+            description="Open lesson",
+            video_url=VIDEO_URL,
+        )
+        owned_course = Course.objects.create(
+            name="Owned course",
+            description="Owned but not purchased",
+            price=100,
+            owner=self.buyer,
+            is_published=True,
+        )
+        Lesson.objects.create(
+            course=owned_course,
+            owner=self.buyer,
+            name="Owned lesson",
+            description="Owner access",
+            video_url=VIDEO_URL,
+        )
+
+        moderator = self.make_user("moderator-filter@example.com")
+        moderators, _ = Group.objects.get_or_create(name="Модераторы")
+        moderator.groups.add(moderators)
+
+        for user in (self.stranger, self.buyer, moderator):
+            with self.subTest(user=user.email):
+                self.login(user)
+                response = self.client.get("/api/courses/?purchased=true")
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+                ids = [course["id"] for course in response.data["results"]]
+                self.assertNotIn(free_course.id, ids)
+                self.assertNotIn(owned_course.id, ids)
+                if user != self.buyer:
+                    self.assertEqual(ids, [])
+
+    def test_purchased_filter_requires_authentication(self):
+        self.client.force_authenticate(user=None)
+
+        response = self.client.get("/api/courses/?purchased=true")
+
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_purchased_filter_keeps_pagination_and_returns_all_courses_once(self):
+        purchased_ids = {self.course.id}
+        for number in range(11):
+            course = Course.objects.create(
+                name=f"Purchased course {number}",
+                description="Purchased course for pagination",
+                price=100,
+                owner=self.owner,
+                is_published=True,
+            )
+            payment = Payment.objects.create(
+                user=self.buyer,
+                course=course,
+                amount=100,
+                payment_method=Payment.PaymentMethod.TRANSFER,
+                status=Payment.PaymentStatus.PAID,
+            )
+            CoursePurchase.objects.create(
+                user=self.buyer,
+                course=course,
+                payment=payment,
+            )
+            purchased_ids.add(course.id)
+
+        self.login(self.buyer)
+        response = self.client.get("/api/courses/?purchased=true&page_size=4")
+        collected = []
+        while True:
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
+            collected.extend(course["id"] for course in response.data["results"])
+            if not response.data["next"]:
+                break
+            response = self.client.get(response.data["next"])
+
+        self.assertEqual(set(collected), purchased_ids)
+        self.assertEqual(len(collected), len(purchased_ids))
+
+    def test_courses_list_without_purchased_filter_keeps_catalog_behavior(self):
+        self.login(self.stranger)
+
+        response = self.client.get("/api/courses/")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn(self.course.id, [course["id"] for course in response.data["results"]])
+
     def test_authenticated_user_can_access_published_free_course(self):
         free_course = Course.objects.create(
             name="Free course",

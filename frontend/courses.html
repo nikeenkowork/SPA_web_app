@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ritm Academy — курсы</title>
+<style>
+:root{color-scheme:light;--bg:#eef6f8;--card:#fff;--ink:#0b2e45;--muted:#4f6b7c;--water:#0a6c8f;--lane:#f2b705;--line:#c9dee6}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#081c29;--card:#0f2a3b;--ink:#e6f4f8;--muted:#9bbac8;--water:#4cc3e0;--line:#1f4558}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Segoe UI",system-ui,sans-serif}
+header,main{max-width:920px;margin:0 auto;padding:20px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.brand{font-size:1.2rem;font-weight:800;text-decoration:none;color:var(--ink)}
+nav,.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+nav button{background:transparent;color:var(--water)}
+nav button[aria-current="page"]{background:var(--water);color:var(--bg)}
+h1{font-size:2rem;margin:8px 0 16px}
+h2{font-size:1.25rem;margin:0 0 4px}
+.lanes{height:10px;background:repeating-linear-gradient(90deg,var(--lane) 0 28px,var(--water) 28px 56px)}
+.course{background:var(--card);border-left:8px solid var(--water);padding:18px 20px;margin-bottom:14px;overflow-wrap:anywhere}
+.course.mine{border-left-color:var(--lane)}
+.muted{color:var(--muted)}
+.row{margin-top:12px}
+button,input{font:inherit;padding:10px 14px;border-radius:6px;border:1px solid var(--line)}
+input{background:var(--card);color:var(--ink);min-width:0;flex:1}
+button{background:var(--water);color:var(--bg);border-color:var(--water);cursor:pointer}
+button.quiet{background:none;color:var(--water)}
+button:disabled{opacity:.55;cursor:wait}
+:focus-visible{outline:3px solid var(--lane);outline-offset:2px}
+#notice{padding:12px 16px;background:var(--card);border:2px solid var(--lane);margin-bottom:8px;white-space:pre-line}
+#refreshPayment{margin:0 0 16px}
+#auth{background:var(--card);padding:14px 18px;margin:16px 0}
+#auth p{margin:0 0 8px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="lanes" aria-hidden="true"></div>
+<header>
+  <a class="brand" href="/courses/">Ritm Academy</a>
+  <nav aria-label="Навигация Ritm Academy">
+    <button id="catalogNav" type="button" aria-current="page">Каталог</button>
+    <button id="myCoursesNav" type="button">Мои курсы</button>
+    <button id="loginNav" type="button" class="quiet">Войти</button>
+    <button id="out" type="button" class="quiet" hidden>Выйти</button>
+  </nav>
+</header>
+<main>
+  <h1 id="pageTitle">Каталог</h1>
+  <p id="notice" role="status" aria-live="polite" hidden></p>
+  <button id="refreshPayment" type="button" class="quiet" hidden>Обновить статус оплаты</button>
+
+  <form id="auth" hidden>
+    <p>Войдите тем же аккаунтом, что и в Ritm Hobbit.</p>
+    <div class="row">
+      <input name="email" type="email" placeholder="Email" autocomplete="username" required>
+      <input name="password" type="password" placeholder="Пароль" autocomplete="current-password" required>
+      <button type="submit" value="login">Войти</button>
+      <button type="submit" value="register" class="quiet">Зарегистрироваться</button>
+    </div>
+  </form>
+
+  <section id="list" aria-live="polite"></section>
+</main>
+
+<script>
+const $ = selector => document.querySelector(selector);
+const store = localStorage;
+let currentView = 'catalog';
+
+function el(tag, text, cls){
+  const node = document.createElement(tag);
+  if(text) node.textContent = text;
+  if(cls) node.className = cls;
+  return node;
+}
+
+function say(text){
+  $('#notice').textContent = text || '';
+  $('#notice').hidden = !text;
+}
+
+function hasSession(){
+  return Boolean(store.getItem('access') || store.getItem('refresh'));
+}
+
+function setAuthState(loggedIn){
+  $('#auth').hidden = loggedIn;
+  $('#loginNav').hidden = loggedIn;
+  $('#out').hidden = !loggedIn;
+}
+
+function updateNavigation(){
+  $('#catalogNav').setAttribute('aria-current', currentView === 'catalog' ? 'page' : 'false');
+  $('#myCoursesNav').setAttribute('aria-current', currentView === 'mine' ? 'page' : 'false');
+  $('#pageTitle').textContent = currentView === 'mine' ? 'Мои курсы' : 'Каталог';
+}
+
+function showGuestView(){
+  setAuthState(false);
+  $('#list').replaceChildren();
+  if(currentView === 'mine'){
+    $('#list').append(el('p', 'Войдите, чтобы посмотреть купленные курсы.', 'muted'));
+    say('Войдите в Ritm Academy, чтобы открыть «Мои курсы».');
+  }else{
+    $('#list').append(el('p', 'Войдите, чтобы открыть каталог курсов.', 'muted'));
+  }
+}
+
+function logout(message='Вы вышли из аккаунта.'){
+  ['access','refresh','email'].forEach(key => store.removeItem(key));
+  sessionStorage.removeItem('payment');
+  $('#refreshPayment').hidden = true;
+  showGuestView();
+  if(message) say(message);
+}
+
+async function api(path, method='GET', body, retry=true){
+  const access = store.getItem('access');
+  const anonymous = path === '/token/' || path === '/token/refresh/' || path === '/register/';
+  const res = await fetch('/api' + path, {
+    method,
+    body: body && JSON.stringify(body),
+    headers: {
+      'Content-Type':'application/json',
+      ...(access && !anonymous && {Authorization:'Bearer ' + access})
+    }
+  });
+
+  if(res.status === 401 && retry && !anonymous){
+    const refresh = store.getItem('refresh');
+    try{
+      if(!refresh) throw new Error('Refresh token is missing.');
+      const tokens = await api('/token/refresh/', 'POST', {refresh}, false);
+      store.setItem('access', tokens.access);
+      if(tokens.refresh) store.setItem('refresh', tokens.refresh);
+    }catch(e){
+      logout('Сессия истекла. Войдите снова.');
+      throw new Error('Сессия истекла. Войдите снова.');
+    }
+    return api(path, method, body, false);
+  }
+
+  if(res.status === 401 && !anonymous){
+    logout('Сессия истекла. Войдите снова.');
+    throw new Error('Сессия истекла. Войдите снова.');
+  }
+
+  const data = await res.json().catch(() => null);
+  if(!res.ok){
+    throw new Error(data
+      ? Object.values(data).flat().join('\n')
+      : 'Ошибка сервера ' + res.status);
+  }
+  return data;
+}
+
+async function getAll(path){
+  let items = [];
+  let query = '';
+  while(true){
+    const data = await api(path + query);
+    if(Array.isArray(data)) return data;
+    items = items.concat(data.results || []);
+    if(!data.next) return items;
+    query = new URL(data.next, location.origin).search;
+  }
+}
+
+async function buy(course, currency, button){
+  button.disabled = true;
+  say('');
+  try{
+    const result = await api('/payments/create/', 'POST', {course, currency});
+    sessionStorage.setItem('payment', result.payment_id);
+    location.assign(result.payment_url);
+  }catch(e){
+    say(e.message);
+    button.disabled = false;
+  }
+}
+
+function card(course){
+  const hasLessonAccess = Object.prototype.hasOwnProperty.call(course, 'lessons');
+  const box = el('article', '', hasLessonAccess ? 'course mine' : 'course');
+  box.append(
+    el('h2', course.name),
+    el('p', course.description),
+    el('p', 'Уроков: ' + course.lessons_count, 'muted')
+  );
+  const row = el('div', '', 'row');
+
+  if(hasLessonAccess){
+    if(course.lessons.length){
+      const lessons = el('ol');
+      lessons.hidden = true;
+      for(const lesson of course.lessons){
+        const item = el('li', lesson.name + '. ' + (lesson.description || '') + ' ');
+        if(/^https:\/\//.test(lesson.video_url)){
+          const link = el('a', 'Смотреть видео');
+          link.href = lesson.video_url;
+          link.target = '_blank';
+          link.rel = 'noopener';
+          item.append(link);
+        }
+        lessons.append(item);
+      }
+      const toggle = el('button', 'Показать уроки');
+      toggle.type = 'button';
+      toggle.onclick = () => {
+        lessons.hidden = !lessons.hidden;
+        toggle.textContent = lessons.hidden ? 'Показать уроки' : 'Скрыть уроки';
+      };
+      row.append(toggle);
+      box.append(row, lessons);
+    }else{
+      box.append(el('p', 'Уроки скоро появятся.', 'muted'));
+    }
+  }else{
+    for(const [currency, price, label] of [['czk', course.price_czk, 'Kč'], ['eur', course.price_eur, '€']]){
+      if(Number(price) > 0){
+        const button = el('button', 'Купить за ' + Number(price) + ' ' + label,
+          currency === 'eur' ? 'quiet' : '');
+        button.type = 'button';
+        button.onclick = () => buy(course.id, currency, button);
+        row.append(button);
+      }
+    }
+    if(!row.children.length) row.append(el('span', 'Пока недоступен для покупки', 'muted'));
+    box.append(row);
+  }
+  return box;
+}
+
+async function loadCourses(view=currentView){
+  $('#list').replaceChildren();
+  const endpoint = view === 'mine' ? '/courses/?purchased=true' : '/courses/';
+  const courses = await getAll(endpoint);
+  $('#list').replaceChildren(...courses.map(card));
+  if(!courses.length){
+    $('#list').append(el('p',
+      view === 'mine' ? 'Подтверждённых покупок пока нет.' : 'Опубликованных курсов пока нет.',
+      'muted'));
+  }
+}
+
+async function refreshPaymentStatus(){
+  const button = $('#refreshPayment');
+  const paymentId = Number(sessionStorage.getItem('payment'));
+  if(!hasSession()){
+    say('Оплата проверяется. Войдите, чтобы обновить статус.');
+    button.hidden = true;
+    return;
+  }
+  button.disabled = true;
+  say('Оплата проверяется.');
+  try{
+    const payments = await getAll('/payments/');
+    const payment = payments.find(item => item.id === paymentId);
+    if(payment && payment.status === 'paid'){
+      sessionStorage.removeItem('payment');
+      history.replaceState(null, '', location.pathname);
+      currentView = 'mine';
+      updateNavigation();
+      await loadCourses('mine');
+      button.hidden = true;
+      say('Оплата подтверждена. Курс доступен в «Мои курсы».');
+    }else{
+      say('Оплата проверяется. Обновите статус, чтобы проверить подтверждение.');
+      button.hidden = false;
+    }
+  }catch(e){
+    say('Оплата проверяется. Не удалось обновить статус; попробуйте ещё раз.');
+    button.hidden = !hasSession();
+  }finally{
+    button.disabled = false;
+  }
+}
+
+async function checkPaymentReturn(){
+  const params = new URLSearchParams(location.search);
+  if(params.has('cancelled')){
+    sessionStorage.removeItem('payment');
+    history.replaceState(null, '', location.pathname);
+    $('#refreshPayment').hidden = true;
+    say('Оплата отменена. Курс можно купить позже.');
+    return;
+  }
+  if(params.has('session_id')){
+    $('#refreshPayment').hidden = false;
+    await refreshPaymentStatus();
+  }
+}
+
+function selectView(view){
+  currentView = view;
+  updateNavigation();
+  $('#refreshPayment').hidden = true;
+  say('');
+  if(!hasSession()){
+    showGuestView();
+    return;
+  }
+  setAuthState(true);
+  loadCourses(view).catch(error => say(error.message));
+}
+
+async function start(){
+  setAuthState(true);
+  updateNavigation();
+  try{
+    await loadCourses(currentView);
+    await checkPaymentReturn();
+  }catch(e){
+    say(e.message);
+  }
+}
+
+$('#catalogNav').onclick = () => selectView('catalog');
+$('#myCoursesNav').onclick = () => selectView('mine');
+$('#loginNav').onclick = () => {
+  $('#auth').hidden = !$('#auth').hidden;
+  if(!$('#auth').hidden) $('#auth').elements.email.focus();
+};
+$('#out').onclick = () => logout();
+$('#refreshPayment').onclick = refreshPaymentStatus;
+
+$('#auth').onsubmit = async event => {
+  event.preventDefault();
+  const form = event.target;
+  const credentials = {
+    email: form.elements.email.value,
+    password: form.elements.password.value,
+  };
+  say('');
+  try{
+    if(event.submitter && event.submitter.value === 'register'){
+      await api('/register/', 'POST', credentials);
+    }
+    const tokens = await api('/token/', 'POST', credentials);
+    store.setItem('access', tokens.access);
+    store.setItem('refresh', tokens.refresh);
+    store.setItem('email', credentials.email);
+    form.reset();
+    await start();
+  }catch(error){
+    say(error.message);
+  }
+};
+
+if(hasSession()) start();
+else showGuestView();
+</script>
+</body>
+</html>

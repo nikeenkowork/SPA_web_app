@@ -55,11 +55,22 @@ class CourseViewSet(viewsets.ModelViewSet):
             return Course.objects.none()
 
         courses = Course.objects.order_by("id")
+        user = self.request.user
+
+        if (
+            self.action == "list"
+            and self.request.query_params.get("purchased", "").lower() == "true"
+        ):
+            purchased_course_ids = CoursePurchase.objects.filter(
+                user=user,
+                payment__user=user,
+                payment__status=Payment.PaymentStatus.PAID,
+                payment__course_id=F("course_id"),
+            ).values("course_id")
+            return courses.filter(pk__in=purchased_course_ids).distinct()
 
         if is_moderator(self.request):
             return courses
-
-        user = self.request.user
 
         if self.action in ("list", "retrieve"):
             return courses.filter(
