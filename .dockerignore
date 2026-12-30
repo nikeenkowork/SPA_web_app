@@ -11,6 +11,10 @@ __pycache__/
 .coverage
 .pytest_cache/
 
+apply_courses.py
+code.txt
+workspace_snapshots/
+
 db.sqlite3
 
 certbot/
