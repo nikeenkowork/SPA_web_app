@@ -18,6 +18,7 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import include, path
 from django.views.generic import TemplateView
+from users.views import StripeWebhookView
 from rest_framework_simplejwt.views import (
     TokenObtainPairView,
     TokenRefreshView,
@@ -30,10 +31,38 @@ from drf_spectacular.views import (
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path(
+        "api/stripe/webhook/",
+        StripeWebhookView.as_view(),
+        name="stripe-webhook",
+    ),
+    # Stable app-scoped API namespaces. Existing root routes below remain
+    # available for clients that still use the original paths.
+    path(
+        "api/v1/materials/",
+        include(("materials.urls", "materials"), namespace="materials"),
+    ),
+    path(
+        "api/v1/users/",
+        include(("users.urls", "users"), namespace="users"),
+    ),
+    path(
+        "api/v1/habits/",
+        include(("habits.urls", "habits"), namespace="habits"),
+    ),
+    path(
+        "api/hobbit/",
+        include(("habits.urls", "habits"), namespace="hobbit"),
+    ),
+    path(
+        "api/academy/",
+        include(("materials.urls", "materials"), namespace="academy"),
+    ),
     path("api/", include("materials.urls")),
     path("api/", include("users.urls")),
     path("api/token/", TokenObtainPairView.as_view(), name="token_obtain_pair"),
     path("api/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
+    path("courses/", TemplateView.as_view(template_name="courses.html"), name="academy"),
     path("", TemplateView.as_view(template_name="index.html"), name="home"),
     # Documentation
     path(

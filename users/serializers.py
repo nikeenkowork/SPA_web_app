@@ -48,6 +48,16 @@ class PaymentCreateSerializer(serializers.Serializer):
     course = serializers.IntegerField(
         help_text="ID курса, который необходимо оплатить.",
     )
+    currency = serializers.ChoiceField(
+        choices=(("czk", "CZK"), ("eur", "EUR")),
+    )
+
+    def to_internal_value(self, data):
+        if "amount" in data:
+            raise serializers.ValidationError(
+                {"amount": "Сумма определяется сервером по цене курса."}
+            )
+        return super().to_internal_value(data)
 
 
 class PaymentCreateResponseSerializer(serializers.Serializer):
@@ -56,6 +66,7 @@ class PaymentCreateResponseSerializer(serializers.Serializer):
     payment_id = serializers.IntegerField()
     payment_url = serializers.URLField()
     session_id = serializers.CharField()
+    currency = serializers.ChoiceField(choices=(("czk", "CZK"), ("eur", "EUR")))
 
 
 class SubscriptionSerializer(serializers.Serializer):

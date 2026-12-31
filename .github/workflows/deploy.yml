@@ -92,4 +92,5 @@ jobs:
             git reset --hard origin/homework/docker-compose
             docker compose up -d --build
             docker compose exec -T web python manage.py migrate
+            docker compose exec -T web python manage.py collectstatic --noinput
           '
