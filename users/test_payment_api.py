@@ -10,7 +10,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from materials.models import Course
-from users.models import Payment, User
+from users.models import CoursePurchase, Payment, User
 from users.services.stripe_service import (
     StripePaymentMismatch,
     amount_to_minor_units,
@@ -141,7 +141,7 @@ class DualCurrencyPaymentAPITests(APITestCase):
         self.assertFalse(Payment.objects.exists())
         create_session.assert_not_called()
 
-    def test_free_course_does_not_create_payment_or_checkout(self):
+    def test_free_course_creates_access_without_payment_or_checkout(self):
         Course.objects.filter(pk=self.course.pk).update(
             price=Decimal("0.00"),
             price_czk=Decimal("0.00"),
@@ -150,9 +150,33 @@ class DualCurrencyPaymentAPITests(APITestCase):
         with self.mock_checkout() as create_session:
             response = self.post_payment("czk")
 
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(response.data["access_granted"])
         self.assertFalse(Payment.objects.exists())
+        purchase = CoursePurchase.objects.get(user=self.user, course=self.course)
+        self.assertIsNone(purchase.payment)
+        self.assertEqual(purchase.status, CoursePurchase.AccessStatus.ACTIVE)
         create_session.assert_not_called()
+
+    def test_free_course_enrollment_is_idempotent(self):
+        Course.objects.filter(pk=self.course.pk).update(price=0, price_czk=0)
+        first = self.post_payment("czk")
+        second = self.post_payment("eur")
+
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(second.status_code, status.HTTP_200_OK)
+        self.assertEqual(CoursePurchase.objects.filter(user=self.user, course=self.course).count(), 1)
+        self.assertFalse(Payment.objects.exists())
+
+    def test_paid_course_still_uses_stripe_checkout(self):
+        with self.mock_checkout() as create_session:
+            response = self.post_payment("czk")
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertIn("payment_url", response.data)
+        self.assertEqual(Payment.objects.count(), 1)
+        self.assertFalse(CoursePurchase.objects.exists())
+        create_session.assert_called_once()
 
     def test_unpublished_course_is_not_payable(self):
         Course.objects.filter(pk=self.course.pk).update(is_published=False)

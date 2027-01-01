@@ -17,7 +17,10 @@ class DualCurrencyMigrationTests(TransactionTestCase):
     ]
     migrate_to = [
         ("materials", "0005_course_dual_currency_prices"),
-        ("users", "0007_payment_currency"),
+        # Runtime access code uses the current CoursePurchase schema. Keep the
+        # historical dual-currency target while migrating users through the
+        # latest access-grant fields before exercising that code.
+        ("users", "0010_coursepurchase_granted_by_coursepurchase_status_and_more"),
     ]
 
     def setUp(self):

@@ -32,9 +32,15 @@ def readable_lessons(request):
 
     verified_course_ids = CoursePurchase.objects.filter(
         user=user,
-        payment__user=user,
-        payment__status=Payment.PaymentStatus.PAID,
-    ).filter(payment__course_id=F("course_id")).values("course_id")
+        status=CoursePurchase.AccessStatus.ACTIVE,
+    ).filter(
+        Q(payment__isnull=True)
+        | Q(
+            payment__user=user,
+            payment__status=Payment.PaymentStatus.PAID,
+            payment__course_id=F("course_id"),
+        )
+    ).values("course_id")
 
     return lessons.filter(
         Q(owner=user)
@@ -63,9 +69,14 @@ class CourseViewSet(viewsets.ModelViewSet):
         ):
             purchased_course_ids = CoursePurchase.objects.filter(
                 user=user,
-                payment__user=user,
-                payment__status=Payment.PaymentStatus.PAID,
-                payment__course_id=F("course_id"),
+                status=CoursePurchase.AccessStatus.ACTIVE,
+            ).filter(
+                Q(payment__isnull=True)
+                | Q(
+                    payment__user=user,
+                    payment__status=Payment.PaymentStatus.PAID,
+                    payment__course_id=F("course_id"),
+                )
             ).values("course_id")
             return courses.filter(pk__in=purchased_course_ids).distinct()
 
@@ -75,7 +86,7 @@ class CourseViewSet(viewsets.ModelViewSet):
         if self.action in ("list", "retrieve"):
             return courses.filter(
                 Q(owner=user)
-                | Q(purchases__user=user)
+                | Q(purchases__user=user, purchases__status=CoursePurchase.AccessStatus.ACTIVE)
                 | Q(is_published=True)
             ).distinct()
 
