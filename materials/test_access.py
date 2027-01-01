@@ -228,6 +228,13 @@ class CourseAccessTests(APITestCase):
         )
 
         self.login(self.stranger)
+        response = self.client.post(
+            "/api/payments/create/",
+            {"course": free_course.id, "currency": "czk"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(response.data["access_granted"])
         response = self.client.get(f"/api/courses/{free_course.id}/")
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -250,6 +257,11 @@ class CourseAccessTests(APITestCase):
         )
 
         self.login(self.stranger)
+        self.client.post(
+            "/api/payments/create/",
+            {"course": free_course.id, "currency": "czk"},
+            format="json",
+        )
         list_response = self.client.get("/api/lessons/")
         detail_response = self.client.get(f"/api/lessons/{free_lesson.id}/")
 
@@ -257,6 +269,26 @@ class CourseAccessTests(APITestCase):
         self.assertEqual(detail_response.status_code, status.HTTP_200_OK)
         items = list_response.data.get("results", list_response.data)
         self.assertIn(free_lesson.id, [item["id"] for item in items])
+
+    def test_admin_grant_opens_paid_course_and_revocation_removes_access(self):
+        purchase = CoursePurchase.objects.create(
+            user=self.stranger,
+            course=self.course,
+            granted_by=self.owner,
+        )
+        self.login(self.stranger)
+
+        course_response = self.client.get(self.course_url)
+        lesson_response = self.client.get(self.lesson_url)
+        self.assertEqual(course_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(course_response.data["lessons"]), 1)
+        self.assertEqual(lesson_response.status_code, status.HTTP_200_OK)
+
+        CoursePurchase.objects.filter(pk=purchase.pk).update(
+            status=CoursePurchase.AccessStatus.REVOKED
+        )
+        lesson_response = self.client.get(self.lesson_url)
+        self.assertEqual(lesson_response.status_code, status.HTTP_404_NOT_FOUND)
 
     def test_unauthenticated_user_cannot_access_course_or_lesson_content(self):
         free_course = Course.objects.create(

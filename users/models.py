@@ -221,7 +221,29 @@ class CoursePurchase(models.Model):
         Payment,
         on_delete=models.PROTECT,
         related_name="course_purchase",
+        null=True,
+        blank=True,
         verbose_name="Платёж",
+    )
+
+    class AccessStatus(models.TextChoices):
+        ACTIVE = "active", "Доступ предоставлен"
+        REVOKED = "revoked", "Доступ отозван"
+
+    status = models.CharField(
+        max_length=10,
+        choices=AccessStatus.choices,
+        default=AccessStatus.ACTIVE,
+        verbose_name="Статус доступа",
+    )
+
+    granted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="granted_course_access",
+        verbose_name="Кем предоставлен доступ",
     )
 
     purchased_at = models.DateTimeField(

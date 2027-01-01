@@ -173,6 +173,10 @@ async function buy(course, currency, button){
   say('');
   try{
     const result = await api('/payments/create/', 'POST', {course, currency});
+    if(result.access_granted){
+      await loadCourses();
+      return;
+    }
     sessionStorage.setItem('payment', result.payment_id);
     location.assign(result.payment_url);
   }catch(e){
@@ -218,7 +222,12 @@ function card(course){
       box.append(el('p', 'Уроки скоро появятся.', 'muted'));
     }
   }else{
-    for(const [currency, price, label] of [['czk', course.price_czk, 'Kč'], ['eur', course.price_eur, '€']]){
+    if(Number(course.price) <= 0){
+      const button = el('button', 'Начать обучение');
+      button.type = 'button';
+      button.onclick = () => buy(course.id, 'czk', button);
+      row.append(button);
+    }else for(const [currency, price, label] of [['czk', course.price_czk, 'Kč'], ['eur', course.price_eur, '€']]){
       if(Number(price) > 0){
         const button = el('button', 'Купить за ' + Number(price) + ' ' + label,
           currency === 'eur' ? 'quiet' : '');

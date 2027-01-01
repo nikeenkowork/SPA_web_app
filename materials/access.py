@@ -1,3 +1,5 @@
+from django.db.models import Q
+
 from users.models import CoursePurchase, Payment
 from users.permissions import IsModerator
 
@@ -21,7 +23,14 @@ def has_course_access(request, course):
     return CoursePurchase.objects.filter(
         user=user,
         course=course,
-        payment__user=user,
-        payment__course=course,
-        payment__status=Payment.PaymentStatus.PAID,
+        status=CoursePurchase.AccessStatus.ACTIVE,
+    ).filter(
+        # A null payment represents a free enrollment or an administrator grant.
+        # Paid purchases still require their matching, confirmed payment.
+        Q(payment__isnull=True)
+        | Q(
+            payment__user=user,
+            payment__course=course,
+            payment__status=Payment.PaymentStatus.PAID,
+        )
     ).exists()

@@ -22,7 +22,7 @@ from materials.models import Course
 from materials.serializers import PaymentSerializer
 
 from .filters import PaymentFilter
-from .models import Payment, Subscription, User
+from .models import CoursePurchase, Payment, Subscription, User
 from .serializers import (
     PaymentCreateResponseSerializer,
     PaymentCreateSerializer,
@@ -222,6 +222,34 @@ class CreatePaymentView(APIView):
             if serializer.validated_data["currency"] == "czk"
             else Payment.Currency.EUR
         )
+
+        # Free enrollment is handled before any Stripe configuration or API calls.
+        free_course = get_object_or_404(
+            Course.objects.filter(is_published=True), pk=course_id
+        )
+        if free_course.price <= 0:
+            with transaction.atomic():
+                free_course = Course.objects.select_for_update().get(pk=free_course.pk)
+                if free_course.price > 0:
+                    return Response(
+                        {"detail": "Course price changed; please retry."},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+                purchase, created = CoursePurchase.objects.get_or_create(
+                    user=request.user,
+                    course=free_course,
+                    defaults={"status": CoursePurchase.AccessStatus.ACTIVE},
+                )
+                if not created and purchase.status != CoursePurchase.AccessStatus.ACTIVE:
+                    purchase.status = CoursePurchase.AccessStatus.ACTIVE
+                    purchase.save(update_fields=["status"])
+            return Response(
+                {
+                    "course_purchase_id": purchase.id,
+                    "access_granted": True,
+                },
+                status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+            )
 
         if not settings.STRIPE_SUCCESS_URL or not settings.STRIPE_CANCEL_URL:
             return Response(
