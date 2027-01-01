@@ -6,7 +6,7 @@ from rest_framework import serializers
 from users.models import Payment, Subscription
 
 from .access import has_course_access, is_moderator
-from .models import Course, Lesson
+from .models import Course, Lesson, LessonProgress
 from .validators import validate_youtube_url
 
 
@@ -64,6 +64,7 @@ class CourseSerializer(serializers.ModelSerializer):
     lessons_count = serializers.SerializerMethodField()
     lessons = LessonSerializer(many=True, read_only=True)
     is_subscribed = serializers.SerializerMethodField()
+    progress_percent = serializers.SerializerMethodField()
     price = StrictPriceField(
         max_digits=10,
         decimal_places=2,
@@ -97,6 +98,7 @@ class CourseSerializer(serializers.ModelSerializer):
             "lessons_count",
             "lessons",
             "is_subscribed",
+            "progress_percent",
         ]
 
     def validate(self, attrs):
@@ -137,6 +139,18 @@ class CourseSerializer(serializers.ModelSerializer):
     def get_lessons_count(self, obj) -> int:
         """Возвращает количество уроков в курсе."""
         return obj.lessons.count()
+
+    def get_progress_percent(self, obj) -> int:
+        request = self.context.get("request")
+        if not request or not request.user.is_authenticated or not has_course_access(request, obj):
+            return 0
+        total = obj.lessons.count()
+        if not total:
+            return 0
+        completed = LessonProgress.objects.filter(
+            user=request.user, lesson__course=obj, is_completed=True
+        ).count()
+        return round(completed * 100 / total)
 
     def get_is_subscribed(self, obj) -> bool:
         """Проверяет подписку текущего пользователя на курс."""
