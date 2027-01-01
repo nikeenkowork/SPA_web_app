@@ -63,6 +63,7 @@ urlpatterns = [
     path("api/token/", TokenObtainPairView.as_view(), name="token_obtain_pair"),
     path("api/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
     path("courses/", TemplateView.as_view(template_name="courses.html"), name="academy"),
+    path("lessons/<int:lesson_id>/", TemplateView.as_view(template_name="lesson.html"), name="lesson-page"),
     path("", TemplateView.as_view(template_name="index.html"), name="home"),
     # Documentation
     path(

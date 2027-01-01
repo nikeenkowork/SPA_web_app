@@ -82,9 +82,32 @@ class Lesson(models.Model):
         null=True,
         verbose_name="Превью",
     )
+    position = models.PositiveIntegerField(default=0, verbose_name="Порядок в курсе")
+    theory = models.TextField(blank=True, verbose_name="Теория")
+    code_example = models.TextField(blank=True, verbose_name="Пример кода")
+    exercise = models.TextField(blank=True, verbose_name="Практическое задание")
     video_url = models.URLField(
         verbose_name="Ссылка на видео",
     )
 
+    class Meta:
+        ordering = ["position", "id"]
+
     def __str__(self):
         return self.name
+
+
+class LessonProgress(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="lesson_progress", verbose_name="Пользователь")
+    lesson = models.ForeignKey(Lesson, on_delete=models.CASCADE, related_name="progress_records", verbose_name="Урок")
+    is_completed = models.BooleanField(default=False, verbose_name="Завершён")
+    completed_at = models.DateTimeField(null=True, blank=True, verbose_name="Дата завершения")
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "lesson"], name="unique_user_lesson_progress")]
+        ordering = ["lesson__course_id", "lesson__position", "lesson_id"]
+        verbose_name = "Прогресс урока"
+        verbose_name_plural = "Прогресс уроков"
+
+    def __str__(self):
+        return f"{self.user} - {self.lesson}"
