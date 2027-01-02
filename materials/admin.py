@@ -20,6 +20,7 @@ class CourseAdmin(admin.ModelAdmin):
 
 @admin.register(Lesson)
 class LessonAdmin(admin.ModelAdmin):
+    exclude = ("interactive_blocks",)
     list_display = ("name", "course", "position", "owner")
     list_filter = ("course",)
     search_fields = ("name", "description", "course__name")

@@ -40,7 +40,7 @@ class LessonSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Lesson
-        fields = "__all__"
+        exclude = ["interactive_blocks"]
         read_only_fields = ["owner"]
 
     def validate_course(self, course):

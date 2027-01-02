@@ -86,6 +86,7 @@ class Lesson(models.Model):
     theory = models.TextField(blank=True, verbose_name="Теория")
     code_example = models.TextField(blank=True, verbose_name="Пример кода")
     exercise = models.TextField(blank=True, verbose_name="Практическое задание")
+    interactive_blocks = models.JSONField(default=list, blank=True, verbose_name="Интерактивные блоки")
     video_url = models.URLField(
         verbose_name="Ссылка на видео",
     )
@@ -111,3 +112,16 @@ class LessonProgress(models.Model):
 
     def __str__(self):
         return f"{self.user} - {self.lesson}"
+
+
+class StudentAnswer(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    lesson = models.ForeignKey(Lesson, on_delete=models.CASCADE, related_name="student_answers")
+    block_id = models.UUIDField()
+    revision = models.CharField(max_length=64)
+    selected_option = models.PositiveIntegerField()
+    is_correct = models.BooleanField()
+    answered_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "lesson", "block_id"], name="unique_student_lesson_block_answer")]

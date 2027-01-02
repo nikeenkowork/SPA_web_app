@@ -10,18 +10,24 @@ from .views import (
     LessonCompleteView,
 )
 
+from .interactive_views import LessonBlocksView, LessonBlockEditorView, LessonQuizAnswerView, FreeCourseEnrollView
+
 router = DefaultRouter()
 router.register("courses", CourseViewSet, basename="course")
 
 
 urlpatterns = [
     path("", include(router.urls)),
+    path("courses/<int:course_id>/enroll/", FreeCourseEnrollView.as_view(), name="free-course-enroll"),
     path("courses/<int:course_id>/progress/", CourseProgressView.as_view(), name="course-progress"),
     path(
         "lessons/",
         LessonListCreateView.as_view(),
         name="lesson-list-create",
     ),
+    path("lessons/<int:lesson_id>/blocks/", LessonBlocksView.as_view(), name="lesson-blocks"),
+    path("lessons/<int:lesson_id>/blocks/edit/", LessonBlockEditorView.as_view(), name="lesson-block-editor"),
+    path("lessons/<int:lesson_id>/quiz/", LessonQuizAnswerView.as_view(), name="lesson-quiz-answer"),
     path("lessons/<int:lesson_id>/complete/", LessonCompleteView.as_view(), name="lesson-complete"),
     path(
         "lessons/<int:pk>/",
