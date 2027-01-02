@@ -1,0 +1,38 @@
+<script>
+// Same-origin JWT client. A failed or expired session is surfaced on every page.
+window.AcademyAPI = (() => {
+  let refreshing = null;
+  async function responseError(response) {
+    const data = await response.json().catch(() => null);
+    const details = typeof data?.detail === 'string' ? data.detail : Array.isArray(data) ? data.join(' ') : data ? JSON.stringify(data) : '';
+    const message = response.status === 401 ? 'Сессия истекла. Войдите в каталог заново.' : response.status === 404 ? 'Урок, курс или доступ к нему не найден.' : details || `Ошибка сервера (${response.status}).`;
+    return Object.assign(new Error(message), {status: response.status});
+  }
+  async function refresh() {
+    if (!refreshing) refreshing = (async () => {
+      const token = localStorage.getItem('refresh');
+      if (!token) throw Object.assign(new Error('Войдите в аккаунт через каталог.'), {status: 401});
+      const response = await fetch('/api/token/refresh/', {method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({refresh: token}), cache: 'no-store'});
+      if (!response.ok) {
+        if ([400,401].includes(response.status)) ['access','refresh','email'].forEach(key => localStorage.removeItem(key));
+        throw await responseError(response);
+      }
+      const data = await response.json();
+      if (!data.access) throw new Error('Не удалось обновить сессию.');
+      localStorage.setItem('access', data.access);
+      if (data.refresh) localStorage.setItem('refresh', data.refresh);
+    })().finally(() => {refreshing = null;});
+    return refreshing;
+  }
+  async function request(url, method='GET', body, retry=true) {
+    if (!url.startsWith('/api/')) throw new Error('Некорректный адрес API.');
+    let token = localStorage.getItem('access');
+    if (!token && retry) {await refresh(); token = localStorage.getItem('access');}
+    const response = await fetch(url, {method, headers: {...(token ? {Authorization:`Bearer ${token}`} : {}), 'Content-Type':'application/json'}, ...(body !== undefined ? {body:JSON.stringify(body)} : {}), cache:'no-store'});
+    if (response.status === 401 && retry) {await refresh(); return request(url, method, body, false);}
+    if (!response.ok) throw await responseError(response);
+    return response.json();
+  }
+  return {request, hasSession: () => Boolean(localStorage.getItem('access') || localStorage.getItem('refresh'))};
+})();
+</script>

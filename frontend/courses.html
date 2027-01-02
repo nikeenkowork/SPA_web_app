@@ -33,6 +33,7 @@ button:disabled{opacity:.55;cursor:wait}
 #auth{background:var(--card);padding:14px 18px;margin:16px 0}
 #auth p{margin:0 0 8px}
 [hidden]{display:none!important}
+.course{border-radius:12px;border:1px solid var(--line);border-left:6px solid var(--water)}.course.mine{border-left-color:var(--lane)}.course-link{display:inline-block;background:var(--water);color:var(--bg);border-radius:8px;padding:11px 15px;text-decoration:none;font-weight:600}.course-price{font-weight:700;color:var(--water)}progress{width:100%;height:10px;accent-color:var(--water)}
 </style>
 </head>
 <body>
@@ -168,55 +169,14 @@ async function getAll(path){
   }
 }
 
-async function buy(course, currency, button){
-  button.disabled = true;
-  say('');
-  try{
-    const result = await api('/payments/create/', 'POST', {course, currency});
-    if(result.access_granted){
-      await loadCourses();
-      return;
-    }
-    sessionStorage.setItem('payment', result.payment_id);
-    location.assign(result.payment_url);
-  }catch(e){
-    say(e.message);
-    button.disabled = false;
-  }
-}
-
 function card(course, progress=null){
-  const hasLessonAccess = Object.prototype.hasOwnProperty.call(course, 'lessons');
+  const hasLessonAccess = Array.isArray(course.lessons);
   const box = el('article', '', hasLessonAccess ? 'course mine' : 'course');
-  box.append(el('h2', course.name), el('p', course.description),
-    el('p', '\u0423\u0440\u043e\u043a\u043e\u0432: ' + course.lessons_count, 'muted'));
-  const row = el('div', '', 'row');
-  if(hasLessonAccess){
-    const pct = progress?.progress_percent ?? course.progress_percent ?? 0;
-    const label = el('p', `\u041f\u0440\u043e\u0439\u0434\u0435\u043d\u043e: ${pct}%`, 'muted');
-    const bar = el('progress'); bar.max=100; bar.value=pct;
-    box.append(label, bar);
-    if(course.lessons.length){
-      const target = progress?.next_lesson_id || course.lessons[0].id;
-      const resume = el('a', progress?.progress_percent === 100 ? '\u041f\u043e\u0432\u0442\u043e\u0440\u0438\u0442\u044c \u043a\u0443\u0440\u0441' : progress?.completed_lessons ? '\u041f\u0440\u043e\u0434\u043e\u043b\u0436\u0438\u0442\u044c \u043e\u0431\u0443\u0447\u0435\u043d\u0438\u0435' : '\u041d\u0430\u0447\u0430\u0442\u044c \u043e\u0431\u0443\u0447\u0435\u043d\u0438\u0435');
-      resume.href = `/lessons/${target}/`;
-      row.append(resume);
-      const lessons = el('ol'); lessons.hidden = true;
-      for(const lesson of course.lessons){
-        const item = el('li');
-        const link = el('a', lesson.name); link.href=`/lessons/${lesson.id}/`;
-        item.append(link); lessons.append(item);
-      }
-      const toggle = el('button', '\u041f\u043e\u043a\u0430\u0437\u0430\u0442\u044c \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u0443'); toggle.type='button';
-      toggle.onclick=()=>{lessons.hidden=!lessons.hidden;toggle.textContent=lessons.hidden?'\u041f\u043e\u043a\u0430\u0437\u0430\u0442\u044c \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u0443':'\u0421\u043a\u0440\u044b\u0442\u044c \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u0443'};
-      row.append(toggle); box.append(row, lessons);
-    }else box.append(el('p','\u0423\u0440\u043e\u043a\u0438 \u0441\u043a\u043e\u0440\u043e \u043f\u043e\u044f\u0432\u044f\u0442\u0441\u044f.','muted'));
-  }else{
-    if(Number(course.price)<=0){const button=el('button','\u041d\u0430\u0447\u0430\u0442\u044c \u043e\u0431\u0443\u0447\u0435\u043d\u0438\u0435');button.type='button';button.onclick=()=>buy(course.id,'czk',button);row.append(button)}
-    else for(const [currency,price,label] of [['czk',course.price_czk,'K\u010d'],['eur',course.price_eur,'\u20ac']]) if(Number(price)>0){const button=el('button',`\u041a\u0443\u043f\u0438\u0442\u044c \u0437\u0430 ${Number(price)} ${label}`,currency==='eur'?'quiet':'');button.type='button';button.onclick=()=>buy(course.id,currency,button);row.append(button)}
-    if(!row.children.length)row.append(el('span','\u041f\u043e\u043a\u0430 \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u0435\u043d \u0434\u043b\u044f \u043f\u043e\u043a\u0443\u043f\u043a\u0438','muted'));box.append(row);
-  }
-  return box;
+  box.append(el('h2', course.name), el('p', course.description), el('p', 'Уроков: ' + course.lessons_count, 'muted'));
+  if(Number(course.price)<=0)box.append(el('p','Бесплатно','course-price'));
+  else if(!hasLessonAccess){const prices=[['czk',course.price_czk??course.price,'Kč'],['eur',course.price_eur,'€']].filter(([,p])=>Number(p)>0).map(([,p,label])=>`${Number(p)} ${label}`);if(prices.length)box.append(el('p',prices.join(' / '),'course-price'));}
+  if(hasLessonAccess){const pct=progress?.progress_percent??course.progress_percent??0;box.append(el('p',`Пройдено: ${pct}%`,'muted'));const bar=el('progress');bar.max=100;bar.value=pct;box.append(bar);}
+  const row=el('div','','row');const link=el('a','Открыть курс','course-link');link.href=`/courses/${course.id}/`;row.append(link);box.append(row);return box;
 }
 
 async function loadCourses(view=currentView){
